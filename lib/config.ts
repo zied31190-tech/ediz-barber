@@ -1,0 +1,15 @@
+// Infos du salon : modifie ici si quelque chose change.
+export const SALON = {
+  name: 'Ediz Barber',
+  city: 'Auterive',
+  instagram: 'ediz_barber',
+  instagramUrl: 'https://instagram.com/ediz_barber',
+};
+
+export const RULES = [
+  "Merci d'arriver à l'heure : un retard décale tous les clients suivants.",
+  "Annulation possible jusqu'à 24 h avant, avec le lien reçu par mail.",
+  "En cas d'absence sans prévenir, la prestation manquée devra être réglée avant de pouvoir réserver à nouveau.",
+];
+
+export const SITE_URL = (process.env.NEXT_PUBLIC_SITE_URL || 'http://localhost:3000').replace(/\/$/, '');
