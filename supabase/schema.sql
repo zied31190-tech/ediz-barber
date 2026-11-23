@@ -75,6 +75,13 @@ create table if not exists push_subscriptions (
   created_at timestamptz not null default now()
 );
 
+-- Accès API : seul le rôle serveur (service_role, utilisé avec la clé secrète) a le droit
+-- d'utiliser ces tables. Les rôles publics (anon, authenticated) n'ont aucun droit.
+grant usage on schema public to service_role;
+grant all on all tables in schema public to service_role;
+grant all on all sequences in schema public to service_role;
+revoke all on all tables in schema public from anon, authenticated;
+
 -- Sécurité : on active RLS sans aucune règle publique.
 -- Personne ne peut lire/écrire directement depuis internet :
 -- tout passe par le serveur du site, qui utilise la clé secrète (service_role).
