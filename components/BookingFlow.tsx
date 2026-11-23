@@ -84,14 +84,21 @@ export default function BookingFlow({ service }: { service: Service }) {
       <main className="page">
         {header}
         {days === null && <p className="muted">Chargement…</p>}
-        {days !== null && days.length === 0 && (
+        {/* Aucune journée ouverte, ou toutes les journées ouvertes sont complètes */}
+        {days !== null && !days.some((d) => d.slots.length > 0) && (
           <div className="card stack">
-            <span>Aucun créneau ouvert pour le moment.</span>
-            <span className="muted small">Les prochains jours sont ouverts au fur et à mesure. Repasse bientôt ou écris-moi sur Instagram.</span>
-            <a href={SALON.instagramUrl} style={{ fontWeight: 600 }}>@{SALON.instagram}</a>
+            <strong className="display" style={{ fontSize: 18 }}>Pas de dispo pour le moment</strong>
+            <span className="muted small" style={{ lineHeight: 1.5 }}>
+              {days.length === 0
+                ? 'Les prochains créneaux sont ouverts au fur et à mesure.'
+                : 'Toutes les journées ouvertes sont complètes.'}{' '}
+              Repasse un peu plus tard, ou écris-moi sur Instagram pour savoir quand j’ouvre les prochains jours.
+            </span>
+            <a href={SALON.instagramUrl} className="btn btn-light" style={{ marginTop: 4 }}>Écrire sur Instagram · @{SALON.instagram}</a>
+            <a href="/" className="btn btn-ghost">Retour à l’accueil</a>
           </div>
         )}
-        {days && days.length > 0 && (
+        {days && days.some((d) => d.slots.length > 0) && (
           <>
             <div className="days" role="group" aria-label="Jours">
               {days.map((d) => {
