@@ -11,8 +11,10 @@ type Agenda = { appointments: AppointmentFull[]; blocks: Block[]; days: OpenDay[
 type ClientRow = { id: number; first_name: string; last_name: string; phone: string | null; email: string | null; banned: boolean; visits: number; noShows: number };
 
 type Tab = 'planning' | 'horaires' | 'clients' | 'reglages';
-type View = 'jour' | '3jours' | 'semaine' | 'mois' | 'liste';
-const VIEW_LABEL: Record<View, string> = { jour: 'Jour', '3jours': '3 jours', semaine: 'Semaine', mois: 'Mois', liste: 'Liste' };
+type View = 'jour' | '3jours' | 'travail' | 'semaine' | 'mois' | 'liste';
+const VIEW_LABEL: Record<View, string> = { jour: 'Jour', '3jours': '3 jours', travail: 'Travail', semaine: 'Semaine', mois: 'Mois', liste: 'Liste' };
+/** Vues en colonnes : 3 jours qui se suivent, ou les 3 prochains jours travaillés (jours fermés sautés). */
+const isCols = (v: View) => v === '3jours' || v === 'travail';
 
 const today = () => parisDay(new Date());
 const hm = (t: string) => t.slice(0, 5);
@@ -57,8 +59,9 @@ async function api(url: string, method = 'GET', body?: unknown) {
 
 function rangeFor(view: View, cursor: string): [string, string] {
   if (view === 'jour') return [cursor, cursor];
-  // 3 jours : on charge large (±31 j) pour trouver les 3 prochains jours travaillés en sautant les jours fermés.
-  if (view === '3jours') return [addDays(cursor, -31), addDays(cursor, 31)];
+  if (view === '3jours') return [cursor, addDays(cursor, 2)];
+  // Travail : on charge large (±31 j) pour trouver les 3 prochains jours travaillés en sautant les jours fermés.
+  if (view === 'travail') return [addDays(cursor, -31), addDays(cursor, 31)];
   if (view === 'semaine') { const m = mondayOf(cursor); return [m, addDays(m, 6)]; }
   if (view === 'mois') {
     const first = cursor.slice(0, 8) + '01';
@@ -104,11 +107,14 @@ export default function AdminApp({ calendarUrl, vapidKey }: { calendarUrl: strin
     for (const b of agenda.blocks) set.add(parisDay(new Date(b.starts_at)));
     return [...set].sort();
   }, [agenda]);
-  const shownDays = workDays.filter((d) => d >= cursor).slice(0, 3);
+  const shownDays = view === 'travail'
+    ? workDays.filter((d) => d >= cursor).slice(0, 3)
+    : [cursor, addDays(cursor, 1), addDays(cursor, 2)];
 
   const move = (dir: number) => {
     if (view === 'jour') setCursor(addDays(cursor, dir));
-    else if (view === '3jours') {
+    else if (view === '3jours') setCursor(addDays(cursor, 3 * dir));
+    else if (view === 'travail') {
       if (dir > 0) setCursor(shownDays.length ? addDays(shownDays[shownDays.length - 1], 1) : addDays(cursor, 3));
       else {
         const before = workDays.filter((d) => d < cursor);
@@ -125,7 +131,7 @@ export default function AdminApp({ calendarUrl, vapidKey }: { calendarUrl: strin
 
   const title = (() => {
     if (view === 'jour') return cap(frenchDate(cursor));
-    if (view === '3jours') {
+    if (isCols(view)) {
       if (!shownDays.length) return 'Prochains jours';
       const first = shownDays[0], last = shownDays[shownDays.length - 1];
       const a = shortDay(first), b = shortDay(last);
@@ -138,7 +144,7 @@ export default function AdminApp({ calendarUrl, vapidKey }: { calendarUrl: strin
   })();
 
   const booked = (agenda?.appointments || []).filter((a) => a.status === 'booked' && !isPause(a)
-    && (view !== '3jours' || shownDays.includes(parisDay(new Date(a.starts_at)))));
+    && (!isCols(view) || shownDays.includes(parisDay(new Date(a.starts_at)))));
   const total = booked.reduce((s, a) => s + a.services.price_eur, 0);
 
   return (
@@ -149,9 +155,9 @@ export default function AdminApp({ calendarUrl, vapidKey }: { calendarUrl: strin
             <h1 style={{ margin: 0, fontSize: 22 }}>{title}</h1>
             <span className="muted small" style={{ whiteSpace: 'nowrap' }}>{booked.length} RDV · {total} €</span>
           </div>
-          <div className="tabs" role="tablist" style={{ gridTemplateColumns: 'repeat(5, minmax(0, 1fr))' }}>
-            {(['jour', '3jours', 'semaine', 'mois', 'liste'] as View[]).map((v) => (
-              <button key={v} role="tab" aria-selected={view === v} className={`tab ${view === v ? 'active' : ''}`} onClick={() => setView(v)} style={{ fontSize: 13, padding: '0 2px' }}>
+          <div className="tabs" role="tablist" style={{ gridTemplateColumns: 'repeat(6, minmax(0, 1fr))' }}>
+            {(['jour', '3jours', 'travail', 'semaine', 'mois', 'liste'] as View[]).map((v) => (
+              <button key={v} role="tab" aria-selected={view === v} className={`tab ${view === v ? 'active' : ''}`} onClick={() => setView(v)} style={{ fontSize: 12, padding: '0 1px' }}>
                 {VIEW_LABEL[v]}
               </button>
             ))}
@@ -161,7 +167,7 @@ export default function AdminApp({ calendarUrl, vapidKey }: { calendarUrl: strin
               <button className="btn btn-ghost btn-sm" onClick={() => move(-1)} aria-label="Précédent">‹</button>
               <button className="btn btn-ghost btn-sm" onClick={() => setCursor(today())}
                 aria-label="Revenir à aujourd’hui">
-                {view === 'jour' ? relativeDay(cursor) : view === '3jours' ? relativeDay(shownDays[0] ?? cursor) : 'Aujourd’hui'}
+                {view === 'jour' ? relativeDay(cursor) : isCols(view) ? relativeDay(shownDays[0] ?? cursor) : 'Aujourd’hui'}
               </button>
               <button className="btn btn-ghost btn-sm" onClick={() => move(1)} aria-label="Suivant">›</button>
             </div>
@@ -171,7 +177,7 @@ export default function AdminApp({ calendarUrl, vapidKey }: { calendarUrl: strin
             <DayView date={cursor} agenda={agenda} onAppt={setSelected} onBlock={setSelectedBlock}
               onFree={(t) => { setAddAt({ date: cursor, time: t }); setAdding(true); }} />
           )}
-          {agenda && view === '3jours' && (
+          {agenda && isCols(view) && (
             <ThreeDayView dates={shownDays} agenda={agenda} onAppt={setSelected} onBlock={setSelectedBlock}
               onFree={(d, t) => { setAddAt({ date: d, time: t }); setAdding(true); }}
               onDay={(d) => { setCursor(d); setView('jour'); }} />
@@ -207,7 +213,7 @@ export default function AdminApp({ calendarUrl, vapidKey }: { calendarUrl: strin
         </Sheet>
       )}
       {adding && agenda && (
-        <AddSheet services={agenda.services} date={addAt?.date ?? (view === 'jour' ? cursor : view === '3jours' ? (shownDays[0] ?? cursor) : today())} time={addAt?.time ?? null} onClose={() => setAdding(false)} onDone={(m) => { setAdding(false); flash(m); refresh(); }} />
+        <AddSheet services={agenda.services} date={addAt?.date ?? (view === 'jour' ? cursor : isCols(view) ? (shownDays[0] ?? cursor) : today())} time={addAt?.time ?? null} onClose={() => setAdding(false)} onDone={(m) => { setAdding(false); flash(m); refresh(); }} />
       )}
 
       {toast && (
@@ -355,7 +361,7 @@ function ThreeDayView({ dates, agenda, onAppt, onBlock, onFree, onDay }: {
     return (
       <div className="stack" style={{ gap: 10 }}>
         {header}
-        <div className="tl-box tl-closed">Aucun jour de travail dans le mois qui vient · ouvre des journées dans « Horaires »</div>
+        <div className="tl-box tl-closed">Aucun jour de travail ici · ouvre des journées dans « Horaires »</div>
       </div>
     );
   }
