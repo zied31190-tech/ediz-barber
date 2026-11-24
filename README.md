@@ -9,7 +9,9 @@ Site de réservation de coupes pour Ediz Barber (Auterive) : parcours client, ad
 | Dossier / fichier | Rôle |
 |---|---|
 | `app/page.tsx` | Accueil : liste des prestations |
-| `components/BookingFlow.tsx` | Choix du créneau + formulaire + règles |
+| `components/BookingFlow.tsx` | Choix du créneau + connexion + règles |
+| `components/AccountLogin.tsx` + `lib/client-auth.ts` | Comptes clients : connexion par code reçu par mail |
+| `app/compte` | Page « Mon compte » (infos + prochains RDV) |
 | `app/rdv/[token]` | Page du RDV (confirmation, ajout au calendrier, annulation) |
 | `app/admin` + `components/AdminApp.tsx` | Espace admin (planning, horaires, clients, réglages) |
 | `app/api/...` | Le « serveur » : chaque dossier = une adresse appelée par les pages |
@@ -25,6 +27,7 @@ Site de réservation de coupes pour Ediz Barber (Auterive) : parcours client, ad
 ## Sécurité, en bref
 - La base Supabase est fermée au public (RLS activé, aucune règle) : seul le serveur du site y accède, avec la clé secrète stockée dans Vercel.
 - L'admin est protégé par un mot de passe et un cookie signé (HMAC), valable 60 jours.
+- Les clients se connectent avec un code à 6 chiffres reçu par mail (valable 10 min, 5 essais, 1 envoi par minute), puis restent connectés 1 an (cookie signé). Il faut être connecté pour réserver.
 - Une contrainte en base empêche deux RDV de se chevaucher, même si deux clients cliquent en même temps.
 - Les créneaux sont recalculés côté serveur au moment de réserver : on ne fait pas confiance au navigateur.
 

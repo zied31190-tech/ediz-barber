@@ -6,17 +6,19 @@ import type { Service } from '@/lib/supabase';
 import { RULES, SALON } from '@/lib/config';
 import { frenchDate, shortDay } from '@/lib/time';
 import { BackIcon } from './Logo';
+import AccountLogin from './AccountLogin';
 
 type Day = { date: string; slots: string[] };
+type Me = { client: { firstName: string; lastName: string; phone: string | null; email: string | null } | null; pending?: string | null };
 
-// Parcours de réservation : 1) jour + créneau  2) infos + règles  -> page de confirmation
+// Parcours de réservation : 1) jour + créneau  2) connexion (si besoin) + règles  -> page de confirmation
 export default function BookingFlow({ service }: { service: Service }) {
   const router = useRouter();
   const [days, setDays] = useState<Day[] | null>(null);
   const [date, setDate] = useState<string | null>(null);
   const [time, setTime] = useState<string | null>(null);
   const [step, setStep] = useState<1 | 2>(1);
-  const [form, setForm] = useState({ firstName: '', lastName: '', phone: '', email: '' });
+  const [me, setMe] = useState<Me | null>(null);
   const [accepted, setAccepted] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [banned, setBanned] = useState(false);
@@ -31,8 +33,20 @@ export default function BookingFlow({ service }: { service: Service }) {
     setDate((cur) => cur ?? first?.date ?? null);
   }
 
+  async function loadMe() {
+    const res = await fetch('/api/compte/moi', { cache: 'no-store' });
+    setMe(await res.json());
+  }
+
+  async function logout() {
+    await fetch('/api/compte/deconnexion', { method: 'POST' });
+    setAccepted(false);
+    loadMe();
+  }
+
   useEffect(() => {
     loadSlots();
+    loadMe();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
@@ -45,7 +59,7 @@ export default function BookingFlow({ service }: { service: Service }) {
     const res = await fetch('/api/book', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ serviceId: service.id, date, time, ...form, accepted }),
+      body: JSON.stringify({ serviceId: service.id, date, time, accepted }),
     });
     const json = await res.json();
     setSending(false);
@@ -53,6 +67,7 @@ export default function BookingFlow({ service }: { service: Service }) {
       router.push(`/rdv/${json.token}?nouveau=1`);
       return;
     }
+    if (json.login) { loadMe(); return; } // déconnecté entre-temps : on réaffiche la connexion
     setError(json.error || 'Erreur, réessaie.');
     if (json.banned) setBanned(true);
     if (res.status === 409) {
@@ -71,7 +86,7 @@ export default function BookingFlow({ service }: { service: Service }) {
         <button type="button" className="icon-btn" aria-label="Retour" onClick={() => setStep(1)}><BackIcon /></button>
       )}
       <div className="stack" style={{ gap: 2 }}>
-        <h1 style={{ margin: 0, fontSize: 22 }}>{step === 1 ? 'Choisis ton créneau' : 'Tes infos'}</h1>
+        <h1 style={{ margin: 0, fontSize: 22 }}>{step === 1 ? 'Choisis ton créneau' : me?.client ? 'Confirme ton RDV' : 'Ton compte'}</h1>
         <span className="muted small">
           {service.name} · {service.price_eur} €{step === 2 && date && time ? ` · ${frenchDate(date)} à ${time}` : ''}
         </span>
@@ -145,49 +160,40 @@ export default function BookingFlow({ service }: { service: Service }) {
   return (
     <main className="page">
       {header}
-      <form onSubmit={submit} className="stack" style={{ gap: 14, flex: 1 }}>
-        <div className="grid2">
-          <label className="field">Prénom
-            <input className="input" required autoComplete="given-name" value={form.firstName} onChange={(e) => setForm({ ...form, firstName: e.target.value })} />
+      {me === null && <p className="muted">Chargement…</p>}
+      {me && !me.client && <AccountLogin startAtProfile={!!me.pending} onDone={loadMe} />}
+      {me?.client && (
+        <form onSubmit={submit} className="stack" style={{ gap: 14, flex: 1 }}>
+          <div className="card stack" style={{ gap: 4 }}>
+            <span className="muted small">Réservé au nom de</span>
+            <strong>{me.client.firstName} {me.client.lastName}</strong>
+            <span className="muted small">{me.client.phone} · {me.client.email}</span>
+            <button type="button" className="small" onClick={logout}
+              style={{ alignSelf: 'flex-start', background: 'none', border: 0, padding: '6px 0 0', color: 'var(--accent)', textDecoration: 'underline', cursor: 'pointer' }}>
+              Ce n’est pas toi ? Se déconnecter
+            </button>
+          </div>
+
+          <div className="card rules stack" style={{ gap: 10 }}>
+            <strong className="display" style={{ fontSize: 15 }}>À lire avant de réserver</strong>
+            {RULES.map((r) => <p key={r}>• {r}</p>)}
+          </div>
+          <label className="check">
+            <input type="checkbox" checked={accepted} onChange={(e) => setAccepted(e.target.checked)} />
+            J&apos;ai lu et j&apos;accepte ces règles.
           </label>
-          <label className="field">Nom
-            <input className="input" required autoComplete="family-name" value={form.lastName} onChange={(e) => setForm({ ...form, lastName: e.target.value })} />
-          </label>
-        </div>
-        <label className="field">Téléphone
-          <input className="input" required type="tel" inputMode="tel" autoComplete="tel" placeholder="06 12 34 56 78" value={form.phone} onChange={(e) => setForm({ ...form, phone: e.target.value })} />
-        </label>
-        <label className="field">Mail (obligatoire : confirmation et rappels)
-          <input className="input" required type="email" autoComplete="email" placeholder="toi@exemple.fr" value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} />
-        </label>
 
-        <div className="card stack" role="note" style={{ gap: 6, borderColor: '#B8860B', background: '#2A2414' }}>
-          <strong style={{ color: '#FFD166' }}>Important : vérifie tes spams</strong>
-          <span className="small" style={{ lineHeight: 1.5, color: '#F1E3BF' }}>
-            Après ta réservation, le mail de confirmation peut arriver dans tes <strong>spams</strong>. Si c’est le cas,
-            ouvre-le et appuie sur <strong>« Signaler comme non-spam »</strong> : sinon tu ne recevras pas tes rappels (la veille et 3 h avant).
-          </span>
-        </div>
-
-        <div className="card rules stack" style={{ gap: 10 }}>
-          <strong className="display" style={{ fontSize: 15 }}>À lire avant de réserver</strong>
-          {RULES.map((r) => <p key={r}>• {r}</p>)}
-        </div>
-        <label className="check">
-          <input type="checkbox" checked={accepted} onChange={(e) => setAccepted(e.target.checked)} />
-          J&apos;ai lu et j&apos;accepte ces règles, et je vérifierai mes spams.
-        </label>
-
-        {error && (
-          <p className="error">
-            {error}{' '}
-            {banned && <a href={SALON.instagramUrl}>@{SALON.instagram}</a>}
-          </p>
-        )}
-        <button type="submit" className="btn btn-primary" style={{ marginTop: 'auto' }} disabled={!accepted || sending}>
-          {sending ? 'Réservation…' : 'Confirmer le rendez-vous'}
-        </button>
-      </form>
+          {error && (
+            <p className="error">
+              {error}{' '}
+              {banned && <a href={SALON.instagramUrl}>@{SALON.instagram}</a>}
+            </p>
+          )}
+          <button type="submit" className="btn btn-primary" style={{ marginTop: 'auto' }} disabled={!accepted || sending}>
+            {sending ? 'Réservation…' : 'Confirmer le rendez-vous'}
+          </button>
+        </form>
+      )}
     </main>
   );
 }

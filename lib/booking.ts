@@ -126,22 +126,18 @@ async function getService(id: unknown): Promise<Service | null> {
   return data as Service | null;
 }
 
-/** Réservation faite par un client sur le site. */
-export async function bookOnline(body: Record<string, unknown>): Promise<Result> {
-  const firstName = cleanName(String(body.firstName ?? ''));
-  const lastName = cleanName(String(body.lastName ?? ''));
-  const phone = normalizePhone(String(body.phone ?? ''));
-  const email = normalizeEmail(String(body.email ?? ''));
-  if (!firstName || !lastName) return { ok: false, status: 400, error: 'Indique ton prénom et ton nom.' };
-  if (!phone) return { ok: false, status: 400, error: 'Numéro de téléphone invalide.' };
-  if (!email) return { ok: false, status: 400, error: 'Adresse mail invalide.' };
+/** Réservation faite par un client connecté sur le site (ses infos viennent de son compte). */
+export async function bookOnline(client: Client, body: Record<string, unknown>): Promise<Result> {
+  if (!client.phone || !client.email) {
+    return { ok: false, status: 400, error: 'Ton compte est incomplet. Écris-moi sur Instagram.' };
+  }
   if (body.accepted !== true) return { ok: false, status: 400, error: 'Tu dois accepter les règles du salon.' };
   if (!isDate(body.date) || !isTime(body.time)) return { ok: false, status: 400, error: 'Créneau invalide.' };
 
   const service = await getService(body.serviceId);
   if (!service) return { ok: false, status: 400, error: 'Prestation introuvable.' };
 
-  if (await isBanned(phone, email)) {
+  if (client.banned || await isBanned(client.phone, client.email)) {
     return { ok: false, status: 403, banned: true, error: 'La réservation en ligne n’est pas possible pour toi. Contacte-moi sur Instagram.' };
   }
 
@@ -152,7 +148,6 @@ export async function bookOnline(body: Record<string, unknown>): Promise<Result>
     return { ok: false, status: 409, error: 'Ce créneau n’est plus disponible. Choisis-en un autre.' };
   }
 
-  const client = await upsertClient({ firstName, lastName, phone, email });
   return insertAppointment({ client, service, start: parisToDate(body.date as string, body.time as string), byAdmin: false });
 }
 

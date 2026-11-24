@@ -18,7 +18,10 @@ export default async function Home() {
 
   return (
     <main className="page">
-      <LogoHeader />
+      <div className="row between">
+        <LogoHeader />
+        <a href="/compte" className="btn btn-ghost btn-sm" style={{ flexShrink: 0 }}>Mon compte</a>
+      </div>
       <div className="stack" style={{ gap: 8 }}>
         <h1 style={{ margin: 0, fontSize: 32, lineHeight: 1.1 }}>Réserve ta coupe</h1>
         <p className="muted" style={{ margin: 0 }}>Choisis ta prestation, puis ton créneau.</p>
