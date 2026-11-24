@@ -14,7 +14,7 @@ export async function GET(req: Request) {
 
   const names = [
     'NEXT_PUBLIC_SITE_URL', 'SUPABASE_URL', 'SUPABASE_SECRET_KEY', 'ADMIN_PASSWORD', 'ADMIN_SESSION_SECRET',
-    'CRON_SECRET', 'CALENDAR_KEY', 'GMAIL_USER', 'GMAIL_APP_PASSWORD', 'NEXT_PUBLIC_VAPID_PUBLIC_KEY', 'VAPID_PRIVATE_KEY',
+    'CRON_SECRET', 'CALENDAR_KEY', 'GMAIL_USER', 'GMAIL_APP_PASSWORD', 'RESEND_API_KEY', 'MAIL_FROM', 'NEXT_PUBLIC_VAPID_PUBLIC_KEY', 'VAPID_PRIVATE_KEY',
   ];
   const env = Object.fromEntries(
     names.map((n) => {
@@ -35,6 +35,29 @@ export async function GET(req: Request) {
   } catch (e) {
     database = `exception : ${(e as Error).message}`;
   }
+  // Resend : état du domaine d'envoi (sans envoyer de mail)
+  let resend = 'non configuré (envoi via Gmail)';
+  if (process.env.RESEND_API_KEY) {
+    try {
+      const r = await fetch('https://api.resend.com/domains', {
+        headers: { Authorization: `Bearer ${process.env.RESEND_API_KEY}` },
+      });
+      if (!r.ok) {
+        resend = `erreur ${r.status} : ${await r.text()}`;
+      } else {
+        const { data } = (await r.json()) as { data: { name: string; status: string }[] };
+        const fromDomain = (process.env.MAIL_FROM || '').split('@')[1] || '';
+        const d = data.find((x) => x.name === fromDomain);
+        resend = !fromDomain
+          ? 'MAIL_FROM manquante'
+          : d
+            ? `domaine ${d.name} : ${d.status}${d.status === 'verified' ? ' (ok)' : ' (DNS pas encore validés)'}`
+            : `domaine ${fromDomain} absent de Resend`;
+      }
+    } catch (e) {
+      resend = `exception : ${(e as Error).message}`;
+    }
+  }
   // Test de connexion à Gmail (sans envoyer de mail)
   let gmail: string;
   try {
@@ -47,5 +70,5 @@ export async function GET(req: Request) {
   } catch (e) {
     gmail = `erreur : ${(e as Error).message}`;
   }
-  return NextResponse.json({ env, supabaseUrl: urlCheck, database, gmail });
+  return NextResponse.json({ env, supabaseUrl: urlCheck, database, resend, gmail });
 }

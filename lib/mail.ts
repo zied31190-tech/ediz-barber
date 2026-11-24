@@ -4,15 +4,48 @@ import { SALON, RULES, SITE_URL } from './config';
 import { escapeHtml } from './validate';
 import { frenchDate, parisDay, parisHM } from './time.ts';
 
-// Envoi des mails depuis l'adresse Gmail du salon (mot de passe d'application Google).
-function transporter() {
-  return nodemailer.createTransport({
-    host: 'smtp.gmail.com',
-    port: 465,
-    secure: true,
-    auth: { user: process.env.GMAIL_USER, pass: process.env.GMAIL_APP_PASSWORD },
-  });
+// Envoi des mails.
+// - Resend (recommandé) si RESEND_API_KEY et MAIL_FROM sont définis : adresse du domaine du salon,
+//   signée SPF/DKIM, donc beaucoup moins de spams.
+// - Sinon, Gmail du salon (mot de passe d'application) comme avant.
+// Les réponses des clients partent toujours vers le Gmail du salon (GMAIL_USER).
+const useResend = () => Boolean(process.env.RESEND_API_KEY && process.env.MAIL_FROM);
+const useGmail = () => Boolean(process.env.GMAIL_USER && process.env.GMAIL_APP_PASSWORD);
+export const mailConfigured = () => useResend() || useGmail();
+
+type Outgoing = { to: string; subject: string; html: string; text: string };
+
+async function deliver(m: Outgoing): Promise<void> {
+  const replyTo = process.env.GMAIL_USER || undefined;
+  if (useResend()) {
+    const res = await fetch('https://api.resend.com/emails', {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${process.env.RESEND_API_KEY}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        from: `${SALON.name} <${process.env.MAIL_FROM}>`,
+        to: [m.to],
+        subject: m.subject,
+        html: m.html,
+        text: m.text,
+        ...(replyTo ? { reply_to: replyTo } : {}),
+      }),
+    });
+    if (!res.ok) throw new Error(`Resend ${res.status} : ${await res.text()}`);
+    return;
+  }
+  await nodemailer
+    .createTransport({
+      host: 'smtp.gmail.com',
+      port: 465,
+      secure: true,
+      auth: { user: process.env.GMAIL_USER, pass: process.env.GMAIL_APP_PASSWORD },
+    })
+    .sendMail({ from: `"${SALON.name}" <${process.env.GMAIL_USER}>`, replyTo, ...m });
 }
+
+// Avec Gmail les mails tombent souvent en spam : on demande au client de les signaler « non-spam ».
+// Avec Resend + domaine vérifié, ce message n'a plus lieu d'être.
+const spamTip = () => !useResend();
 
 export type MailAppt = {
   firstName: string;
@@ -64,7 +97,9 @@ function html(kind: Kind, a: MailAppt): string {
   let actions = '';
   if (kind === 'confirmation') {
     actions =
-      `<p style="font-size:14px;line-height:1.5;margin:16px 0 0;padding:12px;border-radius:10px;background:#FFF4D6">Ce mail était dans tes <strong>spams</strong> ? Appuie sur <strong>« Signaler comme non-spam »</strong> pour bien recevoir tes rappels.</p>` +
+      (spamTip()
+        ? `<p style="font-size:14px;line-height:1.5;margin:16px 0 0;padding:12px;border-radius:10px;background:#FFF4D6">Ce mail était dans tes <strong>spams</strong> ? Appuie sur <strong>« Signaler comme non-spam »</strong> pour bien recevoir tes rappels.</p>`
+        : '') +
       btn(rdvUrl, 'Voir mon RDV') +
       btn(SALON.instagramUrl, `Une question ? @${SALON.instagram}`, false);
   } else if (kind === 'cancelled') {
@@ -109,32 +144,29 @@ function text(kind: Kind, a: MailAppt): string {
     SALON.city,
   ];
   if (kind !== 'cancelled') lines.push('', 'À retenir :', ...RULES.map((r) => `- ${r}`));
-  if (kind === 'confirmation') lines.push('', 'Ce mail était dans tes spams ? Signale-le comme non-spam pour bien recevoir tes rappels.');
+  if (kind === 'confirmation' && spamTip()) lines.push('', 'Ce mail était dans tes spams ? Signale-le comme non-spam pour bien recevoir tes rappels.');
   if (kind === 'confirmation') lines.push('', `Voir mon RDV : ${SITE_URL}/rdv/${a.cancelToken}`);
   lines.push('', `Une question ? Instagram @${SALON.instagram}`, '', SALON.name);
   return lines.join('\n');
 }
 
 export async function sendMail(kind: Kind, a: MailAppt): Promise<void> {
-  if (!process.env.GMAIL_USER || !process.env.GMAIL_APP_PASSWORD) {
-    console.warn('Mail non envoyé : GMAIL_USER / GMAIL_APP_PASSWORD manquants');
+  if (!mailConfigured()) {
+    console.warn('Mail non envoyé : ni Resend (RESEND_API_KEY + MAIL_FROM) ni Gmail configuré');
     return;
   }
-  await transporter().sendMail({
-    from: `"${SALON.name}" <${process.env.GMAIL_USER}>`,
+  await deliver({
     to: a.email,
     subject: subject(kind, a),
     html: html(kind, a),
     text: text(kind, a), // version texte : les filtres anti-spam se méfient des mails sans texte brut
-    replyTo: process.env.GMAIL_USER,
   });
 }
 
-/** Mail avec le code de connexion. Le client doit aller le chercher (souvent dans les spams) :
- *  c'est le moment où il signale le mail comme « non-spam », ce qui fait arriver ensuite ses rappels. */
+/** Mail avec le code de connexion. */
 export async function sendLoginCode(email: string, code: string, ttlMin: number): Promise<void> {
-  if (!process.env.GMAIL_USER || !process.env.GMAIL_APP_PASSWORD) {
-    throw new Error('GMAIL_USER / GMAIL_APP_PASSWORD manquants');
+  if (!mailConfigured()) {
+    throw new Error('Envoi de mail non configuré (RESEND_API_KEY + MAIL_FROM, ou GMAIL_USER + GMAIL_APP_PASSWORD)');
   }
   const html = `<!doctype html><html lang="fr"><body style="margin:0;background:#E9EBEE;font-family:Arial,Helvetica,sans-serif;color:#0E0F11">
   <div style="max-width:560px;margin:0 auto;padding:24px">
@@ -144,10 +176,10 @@ export async function sendLoginCode(email: string, code: string, ttlMin: number)
         <h1 style="font-size:22px;margin:0 0 8px">Ton code de connexion</h1>
         <p style="margin:0 0 16px;color:#5C626B">Tape ce code sur le site pour te connecter. Il est valable ${ttlMin} minutes.</p>
         <div style="background:#F4F5F7;border-radius:12px;padding:18px;text-align:center;font-size:34px;font-weight:bold;letter-spacing:10px">${code}</div>
-        <p style="font-size:14px;line-height:1.5;margin:16px 0 0;padding:12px;border-radius:10px;background:#FFF4D6">
+        ${spamTip() ? `<p style="font-size:14px;line-height:1.5;margin:16px 0 0;padding:12px;border-radius:10px;background:#FFF4D6">
           Ce mail était dans tes <strong>spams</strong> ? Appuie sur <strong>« Signaler comme non-spam »</strong>
           (ou « Ce n'est pas un spam ») : sinon tu ne recevras pas tes confirmations et tes rappels de RDV.
-        </p>
+        </p>` : ''}
         <p style="font-size:12px;color:#5C626B;margin-top:20px">Tu n'as pas demandé ce code ? Ignore ce mail, personne ne pourra se connecter sans lui.</p>
       </div>
     </div>
@@ -158,17 +190,11 @@ export async function sendLoginCode(email: string, code: string, ttlMin: number)
     code,
     '',
     `Valable ${ttlMin} minutes.`,
-    '',
-    'Ce mail était dans tes spams ? Signale-le comme non-spam, sinon tu ne recevras pas tes confirmations et tes rappels de RDV.',
+    ...(spamTip()
+      ? ['', 'Ce mail était dans tes spams ? Signale-le comme non-spam, sinon tu ne recevras pas tes confirmations et tes rappels de RDV.']
+      : []),
     '',
     "Tu n'as pas demandé ce code ? Ignore ce mail.",
   ].join('\n');
-  await transporter().sendMail({
-    from: `"${SALON.name}" <${process.env.GMAIL_USER}>`,
-    to: email,
-    subject: `${code} : ton code de connexion ${SALON.name}`,
-    html,
-    text,
-    replyTo: process.env.GMAIL_USER,
-  });
+  await deliver({ to: email, subject: `${code} : ton code de connexion ${SALON.name}`, html, text });
 }
