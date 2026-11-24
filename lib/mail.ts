@@ -40,7 +40,7 @@ function html(kind: Kind, a: MailAppt): string {
   const name = escapeHtml(a.firstName);
   const date = frenchDate(parisDay(a.startsAt));
   const hours = `${parisHM(a.startsAt)} – ${parisHM(a.endsAt)}`;
-  const cancelUrl = `${SITE_URL}/rdv/${a.cancelToken}`;
+  const rdvUrl = `${SITE_URL}/rdv/${a.cancelToken}`;
 
   const title = {
     confirmation: `C'est réservé, ${name} !`,
@@ -64,7 +64,7 @@ function html(kind: Kind, a: MailAppt): string {
   let actions = '';
   if (kind === 'confirmation') {
     actions =
-      btn(cancelUrl, 'Voir ou annuler mon RDV') +
+      btn(rdvUrl, 'Voir mon RDV') +
       btn(SALON.instagramUrl, `Une question ? @${SALON.instagram}`, false);
   } else if (kind === 'cancelled') {
     actions = btn(SITE_URL, 'Reprendre un RDV');

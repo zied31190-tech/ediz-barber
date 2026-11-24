@@ -2,12 +2,10 @@ import { notFound } from 'next/navigation';
 import { db, AppointmentFull } from '@/lib/supabase';
 import { SALON } from '@/lib/config';
 import { frenchDate, parisDay, parisHM } from '@/lib/time';
-import { canClientCancel } from '@/lib/reminders';
-import CancelButton from '@/components/CancelButton';
 
 export const dynamic = 'force-dynamic';
 
-// Page du RDV : confirmation juste après la réservation, et lien "voir / annuler" envoyé par mail.
+// Page du RDV : confirmation juste après la réservation, et lien "voir mon RDV" envoyé par mail.
 export default async function RdvPage({
   params,
   searchParams,
@@ -64,7 +62,9 @@ export default async function RdvPage({
         {!cancelled && !past && (
           <>
             <a className="btn btn-light" href={`/api/ics/${a.cancel_token}`}>Ajouter à mon calendrier</a>
-            <CancelButton token={a.cancel_token} allowed={canClientCancel(start, new Date())} />
+            <p className="small muted" style={{ textAlign: 'center', margin: 0 }}>
+              Un empêchement ? Préviens-moi au plus vite sur Instagram.
+            </p>
           </>
         )}
         {cancelled && <a className="btn btn-primary" href="/">Reprendre un RDV</a>}

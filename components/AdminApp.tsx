@@ -445,62 +445,218 @@ function AddSheet({ services, date, onClose, onDone }: { services: Service[]; da
   );
 }
 
-// ---------- Onglet Horaires ----------
+// ---------- Onglet Horaires (calendrier du mois, comme ton ancienne appli) ----------
+type BreakDraft = { id?: number; start: string; end: string };
+
 function HoursTab({ flash }: { flash: (m: string) => void }) {
-  const [days, setDays] = useState<OpenDay[] | null>(null);
-  const [f, setF] = useState(() => {
-    let saved = { start: '14:00', end: '21:30' };
-    try { saved = JSON.parse(localStorage.getItem('eb-hours') || 'null') || saved; } catch {}
-    return { date: today(), ...saved };
-  });
-  const [error, setError] = useState<string | null>(null);
+  const [month, setMonth] = useState(today().slice(0, 8) + '01');
+  const [data, setData] = useState<Agenda | null>(null);
+  const [editing, setEditing] = useState<string | null>(null);
+
+  const start = mondayOf(month);
+  const cells = Array.from({ length: 42 }, (_, i) => addDays(start, i));
+  const monthEnd = (() => {
+    const [y, m] = month.split('-').map(Number);
+    return new Date(Date.UTC(y, m, 0)).toISOString().slice(0, 10);
+  })();
 
   const load = useCallback(() => {
-    api(`/api/admin/agenda?from=${today()}&to=${addDays(today(), 60)}`).then((a: Agenda) => setDays(a.days)).catch(() => {});
-  }, []);
+    api(`/api/admin/agenda?from=${start}&to=${addDays(start, 41)}`).then(setData).catch(() => {});
+  }, [start]);
   useEffect(load, [load]);
 
-  async function open(e: React.FormEvent) {
-    e.preventDefault();
-    setError(null);
-    try {
-      await api('/api/admin/days', 'POST', f);
-      try { localStorage.setItem('eb-hours', JSON.stringify({ start: f.start, end: f.end })); } catch {}
-      flash('Journée ouverte');
-      setF({ ...f, date: addDays(f.date, 1) });
-      load();
-    } catch (err) { setError((err as Error).message); }
-  }
+  const moveMonth = (dir: number) => {
+    const [y, m] = month.split('-').map(Number);
+    setMonth(new Date(Date.UTC(y, m - 1 + dir, 1)).toISOString().slice(0, 10));
+  };
+
+  const openDays = (data?.days || []).filter((d) => d.day.slice(0, 7) === month.slice(0, 7));
+  const daysInMonth = Number(monthEnd.slice(8));
+  const monthName = cap(frenchDate(month).split(' ').slice(2).join(' '));
 
   return (
     <>
-      <h1 style={{ margin: 0, fontSize: 22 }}>Horaires</h1>
-      <p className="muted small" style={{ margin: 0 }}>Les clients ne voient que les journées que tu ouvres ici. Pour une pause, utilise le bouton + du planning.</p>
-      <form onSubmit={open} className="card stack">
-        <strong>Ouvrir une journée</strong>
-        <label className="field">Date<input className="input" type="date" required min={today()} value={f.date} onChange={(e) => setF({ ...f, date: e.target.value })} /></label>
-        <div className="grid2">
-          <label className="field">Ouverture<input className="input" type="time" step={300} required value={f.start} onChange={(e) => setF({ ...f, start: e.target.value })} /></label>
-          <label className="field">Fermeture<input className="input" type="time" step={300} required value={f.end} onChange={(e) => setF({ ...f, end: e.target.value })} /></label>
-        </div>
-        {error && <p className="error" style={{ margin: 0 }}>{error}</p>}
-        <button className="btn btn-primary">Ouvrir {cap(frenchDate(f.date))}</button>
-      </form>
-      <h2 style={{ margin: '8px 0 0', fontSize: 17 }}>Journées ouvertes</h2>
-      {days === null && <p className="muted">Chargement…</p>}
-      {days?.length === 0 && <p className="muted">Aucune journée ouverte pour l’instant.</p>}
-      <div className="stack" style={{ gap: 8 }}>
-        {days?.map((d) => (
-          <div key={d.day} className="card row between" style={{ padding: '10px 14px' }}>
-            <span><strong>{cap(frenchDate(d.day))}</strong><br /><span className="muted small">{hm(d.start_time)} – {hm(d.end_time)}</span></span>
-            <button className="btn btn-danger btn-sm" onClick={async () => {
-              if (!confirm('Fermer cette journée ? Les RDV déjà pris restent, mais plus personne ne pourra réserver ce jour-là.')) return;
-              await api(`/api/admin/days?date=${d.day}`, 'DELETE'); flash('Journée fermée'); load();
-            }}>Fermer</button>
-          </div>
-        ))}
+      <div className="row between">
+        <button className="btn btn-ghost btn-sm" onClick={() => moveMonth(-1)} aria-label="Mois précédent">‹</button>
+        <h1 style={{ margin: 0, fontSize: 22 }}>{monthName} {month.slice(0, 4)}</h1>
+        <button className="btn btn-ghost btn-sm" onClick={() => moveMonth(1)} aria-label="Mois suivant">›</button>
       </div>
+      <p className="muted small" style={{ margin: 0, textAlign: 'right' }}>Ouvert {openDays.length} jours sur {daysInMonth}</p>
+
+      <div className="month">
+        {['Lun', 'Mar', 'Mer', 'Jeu', 'Ven', 'Sam', 'Dim'].map((d, i) => (
+          <span key={d} className="small" style={{ textAlign: 'center', padding: '8px 0', borderRadius: 10, background: 'var(--surface)', color: i >= 5 ? 'var(--danger)' : 'var(--text)' }}>{d}</span>
+        ))}
+        {cells.map((d) => {
+          const inMonth = d.slice(0, 7) === month.slice(0, 7);
+          const open = data?.days.find((o) => o.day === d);
+          const hasRdv = data?.appointments.some((a) => a.status === 'booked' && parisDay(new Date(a.starts_at)) === d);
+          const past = d < today();
+          if (!inMonth) return <span key={d} />;
+          return (
+            <button
+              key={d}
+              className="month-cell"
+              disabled={past}
+              onClick={() => setEditing(d)}
+              aria-label={`${frenchDate(d)}${open ? `, ouvert de ${hm(open.start_time)} à ${hm(open.end_time)}` : ', fermé'}`}
+              style={{
+                alignItems: 'flex-start', justifyContent: 'flex-start', padding: '6px 6px', minHeight: 64, position: 'relative',
+                background: open ? '#1E2F4A' : 'var(--surface)', opacity: past ? 0.45 : 1,
+                outline: d === today() ? '2px solid #4C8DFF' : undefined,
+              }}
+            >
+              <span style={{ fontWeight: 600 }}>{shortDay(d).num}</span>
+              {hasRdv && <span aria-hidden="true" style={{ position: 'absolute', top: 6, right: 6, width: 8, height: 8, borderRadius: 4, background: '#FF9F40' }} />}
+              {open && (
+                <span style={{ fontSize: 10, lineHeight: 1.3, textAlign: 'left', color: '#C9D6EA' }}>
+                  {hm(open.start_time)}<br />{hm(open.end_time)}
+                </span>
+              )}
+            </button>
+          );
+        })}
+      </div>
+      <p className="muted small" style={{ margin: 0 }}>Touche un jour pour l’ouvrir, changer les horaires ou ajouter une pause. Point orange = RDV pris.</p>
+
+      {editing && data && (
+        <DayHoursSheet
+          date={editing}
+          open={data.days.find((o) => o.day === editing) || null}
+          breaks={data.blocks.filter((b) => parisDay(new Date(b.starts_at)) === editing)}
+          onClose={() => setEditing(null)}
+          onSaved={(m) => { setEditing(null); flash(m); load(); }}
+        />
+      )}
     </>
+  );
+}
+
+function Switch({ checked, onChange, label }: { checked: boolean; onChange: (v: boolean) => void; label: string }) {
+  return (
+    <button
+      type="button"
+      role="switch"
+      aria-checked={checked}
+      aria-label={label}
+      onClick={() => onChange(!checked)}
+      style={{
+        width: 56, height: 32, borderRadius: 16, border: 0, padding: 3, cursor: 'pointer',
+        background: checked ? '#34C759' : '#3A3E45', display: 'flex', justifyContent: checked ? 'flex-end' : 'flex-start',
+        transition: 'background 0.15s',
+      }}
+    >
+      <span style={{ width: 26, height: 26, borderRadius: 13, background: '#FFFFFF', display: 'block' }} />
+    </button>
+  );
+}
+
+function DayHoursSheet({ date, open, breaks, onClose, onSaved }: {
+  date: string; open: OpenDay | null; breaks: Block[]; onClose: () => void; onSaved: (m: string) => void;
+}) {
+  const remembered = (() => {
+    try { return JSON.parse(localStorage.getItem('eb-hours') || 'null') as { start: string; end: string } | null; } catch { return null; }
+  })();
+  const [working, setWorking] = useState(!!open);
+  const [startT, setStartT] = useState(open ? hm(open.start_time) : remembered?.start || '10:00');
+  const [endT, setEndT] = useState(open ? hm(open.end_time) : remembered?.end || '20:00');
+  const [list, setList] = useState<BreakDraft[]>(
+    breaks.map((b) => ({ id: b.id, start: parisHM(new Date(b.starts_at)), end: parisHM(new Date(b.ends_at)) })),
+  );
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  const updateBreak = (i: number, k: 'start' | 'end', v: string) => setList(list.map((b, j) => (j === i ? { ...b, [k]: v } : b)));
+
+  async function save() {
+    setError(null);
+    if (working && endT <= startT) { setError('L’heure de fin doit être après l’heure de début.'); return; }
+    for (const b of list) {
+      if (b.end <= b.start) { setError('Une pause a une fin avant son début.'); return; }
+      if (working && (b.start < startT || b.end > endT)) { setError('Une pause est en dehors des horaires de la journée.'); return; }
+    }
+    setBusy(true);
+    try {
+      if (working) {
+        await api('/api/admin/days', 'POST', { date, start: startT, end: endT });
+        try { localStorage.setItem('eb-hours', JSON.stringify({ start: startT, end: endT })); } catch {}
+      } else if (open) {
+        await api(`/api/admin/days?date=${date}`, 'DELETE');
+      }
+      // Pauses : on supprime celles qui ont été retirées ou modifiées, puis on recrée la liste actuelle.
+      const keep = new Set(list.filter((b) => b.id).map((b) => `${b.id}|${b.start}|${b.end}`));
+      for (const b of breaks) {
+        const key = `${b.id}|${parisHM(new Date(b.starts_at))}|${parisHM(new Date(b.ends_at))}`;
+        if (!working || !keep.has(key)) await api(`/api/admin/blocks?id=${b.id}`, 'DELETE');
+      }
+      if (working) {
+        for (const b of list) {
+          const unchanged = b.id && breaks.some((o) => o.id === b.id && parisHM(new Date(o.starts_at)) === b.start && parisHM(new Date(o.ends_at)) === b.end);
+          if (!unchanged) await api('/api/admin/blocks', 'POST', { date, start: b.start, end: b.end, label: 'Pause' });
+        }
+      }
+      onSaved(working ? 'Horaires enregistrés' : 'Journée fermée');
+    } catch (e) {
+      setError((e as Error).message);
+      setBusy(false);
+    }
+  }
+
+  return (
+    <div className="sheet-bg" onClick={onClose}>
+      <div className="sheet" role="dialog" aria-modal="true" aria-label="Horaires de travail" onClick={(e) => e.stopPropagation()}>
+        <div className="row between">
+          <button className="icon-btn" onClick={onClose} aria-label="Fermer">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" /></svg>
+          </button>
+          <strong className="display" style={{ fontSize: 18 }}>Horaires de travail</strong>
+          <button className="btn btn-sm" style={{ background: '#4C8DFF', color: '#FFFFFF', borderRadius: 22, padding: '0 18px' }} disabled={busy} onClick={save}>
+            {busy ? '…' : 'Enregistrer'}
+          </button>
+        </div>
+        <p className="muted small" style={{ margin: 0, textAlign: 'center' }}>{cap(frenchDate(date))}</p>
+
+        <div className="card stack" style={{ gap: 0, padding: 0 }}>
+          <div className="row between" style={{ padding: '14px 16px', borderBottom: '1px solid var(--border)' }}>
+            <span>Jour travaillé</span>
+            <Switch checked={working} onChange={setWorking} label="Jour travaillé" />
+          </div>
+          {working && (
+            <>
+              <div className="row between" style={{ padding: '12px 16px', borderBottom: '1px solid var(--border)' }}>
+                <span>Horaires</span>
+                <span className="row" style={{ gap: 6 }}>
+                  <input className="input" style={{ width: 104, textAlign: 'center' }} type="time" step={300} aria-label="Début" value={startT} onChange={(e) => setStartT(e.target.value)} />
+                  <span>–</span>
+                  <input className="input" style={{ width: 104, textAlign: 'center' }} type="time" step={300} aria-label="Fin" value={endT} onChange={(e) => setEndT(e.target.value)} />
+                </span>
+              </div>
+              {list.map((b, i) => (
+                <div key={i} className="row between" style={{ padding: '12px 16px', borderBottom: '1px solid var(--border)' }}>
+                  <span className="row" style={{ gap: 8 }}>
+                    <button type="button" aria-label="Supprimer la pause" onClick={() => setList(list.filter((_, j) => j !== i))}
+                      style={{ width: 28, height: 28, borderRadius: 14, border: 0, background: '#FF453A', color: '#FFF', fontSize: 18, lineHeight: '28px', cursor: 'pointer' }}>−</button>
+                    Pause
+                  </span>
+                  <span className="row" style={{ gap: 6 }}>
+                    <input className="input" style={{ width: 104, textAlign: 'center' }} type="time" step={300} aria-label="Début de la pause" value={b.start} onChange={(e) => updateBreak(i, 'start', e.target.value)} />
+                    <span>–</span>
+                    <input className="input" style={{ width: 104, textAlign: 'center' }} type="time" step={300} aria-label="Fin de la pause" value={b.end} onChange={(e) => updateBreak(i, 'end', e.target.value)} />
+                  </span>
+                </div>
+              ))}
+              <button type="button" className="row" onClick={() => setList([...list, { start: '13:00', end: '14:00' }])}
+                style={{ padding: '14px 16px', background: 'none', border: 0, color: 'var(--text)', cursor: 'pointer', font: 'inherit' }}>
+                <span style={{ width: 28, height: 28, borderRadius: 14, background: '#4C8DFF', color: '#FFF', fontSize: 20, lineHeight: '28px', textAlign: 'center' }} aria-hidden="true">+</span>
+                Ajouter une pause
+              </button>
+            </>
+          )}
+        </div>
+        {!working && open && <p className="small muted" style={{ margin: 0 }}>Les RDV déjà pris ce jour-là restent dans ton planning.</p>}
+        {error && <p className="error" style={{ margin: 0 }}>{error}</p>}
+      </div>
+    </div>
   );
 }
 

@@ -8,7 +8,7 @@ export const SALON = {
 
 export const RULES = [
   "Merci d'arriver à l'heure : un retard décale tous les clients suivants.",
-  "Annulation possible jusqu'à 24 h avant, avec le lien reçu par mail.",
+  "Un empêchement ? Préviens-moi au plus vite sur Instagram.",
   "En cas d'absence sans prévenir, la prestation manquée devra être réglée avant de pouvoir réserver à nouveau.",
 ];
 

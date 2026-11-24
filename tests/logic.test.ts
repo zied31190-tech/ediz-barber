@@ -3,7 +3,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { computeSlots } from '../lib/slots.ts';
-import { shouldSendEve, shouldSend3h, canClientCancel, eveReminderTime } from '../lib/reminders.ts';
+import { shouldSendEve, shouldSend3h, eveReminderTime } from '../lib/reminders.ts';
 import { parisToDate, parisHM, parisDay } from '../lib/time.ts';
 
 const P = parisToDate;
@@ -70,10 +70,4 @@ test('rappel 3 h avant', () => {
   assert.equal(shouldSend3h(a, P('2026-11-26', '15:00')), false);
   const lastMinute = { starts_at: P('2026-11-26', '15:00'), created_at: P('2026-11-26', '13:00') };
   assert.equal(shouldSend3h(lastMinute, P('2026-11-26', '13:10')), false);
-});
-
-test('annulation client : possible jusqu’à 24 h avant', () => {
-  const start = P('2026-11-26', '15:00');
-  assert.equal(canClientCancel(start, P('2026-11-25', '15:00')), true);
-  assert.equal(canClientCancel(start, P('2026-11-25', '15:01')), false);
 });

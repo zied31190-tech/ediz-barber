@@ -157,7 +157,7 @@ export default function BookingFlow({ service }: { service: Service }) {
         <label className="field">Téléphone
           <input className="input" required type="tel" inputMode="tel" autoComplete="tel" placeholder="06 12 34 56 78" value={form.phone} onChange={(e) => setForm({ ...form, phone: e.target.value })} />
         </label>
-        <label className="field">Mail (pour la confirmation et les rappels)
+        <label className="field">Mail (obligatoire : confirmation et rappels)
           <input className="input" required type="email" autoComplete="email" placeholder="toi@exemple.fr" value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} />
         </label>
 

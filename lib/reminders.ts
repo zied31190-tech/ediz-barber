@@ -32,8 +32,3 @@ export function shouldSend3h(a: ReminderAppt, now: Date): boolean {
     a.created_at.getTime() < threeHoursBefore
   );
 }
-
-/** Le client peut annuler lui-même jusqu'à 24 h avant. */
-export function canClientCancel(startsAt: Date, now: Date): boolean {
-  return startsAt.getTime() - now.getTime() >= 24 * 60 * 60_000;
-}
