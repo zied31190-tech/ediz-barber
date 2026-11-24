@@ -22,6 +22,9 @@ const dowIndex = (date: string) => {
 };
 const mondayOf = (date: string) => addDays(date, -dowIndex(date));
 const cap = (s: string) => s[0].toUpperCase() + s.slice(1);
+/** RDV ajouté à la main sans nom ni contact (affiché « Pause ») : il bloque le créneau mais ne compte ni comme RDV ni dans l'argent. */
+const isPause = (a: AppointmentFull) =>
+  ['Pause', 'Sans nom'].includes(a.clients.first_name) && !a.clients.phone && !a.clients.email;
 const toMin = (t: string) => Number(t.slice(0, 2)) * 60 + Number(t.slice(3, 5));
 /** Écart en jours entre deux dates "AAAA-MM-JJ". */
 const dayDiff = (from: string, to: string) => Math.round((Date.parse(to + 'T00:00:00Z') - Date.parse(from + 'T00:00:00Z')) / 86_400_000);
@@ -114,7 +117,7 @@ export default function AdminApp({ calendarUrl, vapidKey }: { calendarUrl: strin
     return 'Prochains RDV';
   })();
 
-  const booked = (agenda?.appointments || []).filter((a) => a.status === 'booked');
+  const booked = (agenda?.appointments || []).filter((a) => a.status === 'booked' && !isPause(a));
   const total = booked.reduce((s, a) => s + a.services.price_eur, 0);
 
   return (
@@ -433,7 +436,7 @@ function MonthView({ cursor, agenda, onDay }: { cursor: string; agenda: Agenda; 
       <div className="month">
         {['lun', 'mar', 'mer', 'jeu', 'ven', 'sam', 'dim'].map((d) => <span key={d} className="muted small" style={{ textAlign: 'center' }}>{d}</span>)}
         {days.map((d) => {
-          const n = agenda.appointments.filter((a) => a.status === 'booked' && parisDay(new Date(a.starts_at)) === d).length;
+          const n = agenda.appointments.filter((a) => a.status === 'booked' && !isPause(a) && parisDay(new Date(a.starts_at)) === d).length;
           const open = agenda.days.some((o) => o.day === d);
           const inMonth = d.slice(0, 7) === cursor.slice(0, 7);
           return (
