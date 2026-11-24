@@ -479,24 +479,34 @@ function MonthView({ cursor, agenda, onDay }: { cursor: string; agenda: Agenda; 
 }
 
 // ---------- Vue Liste ----------
+/** "il y a 5 min", "il y a 3 h", "il y a 2 j" */
+function ago(iso: string): string {
+  const min = Math.max(0, Math.round((Date.now() - new Date(iso).getTime()) / 60_000));
+  if (min < 1) return 'à l’instant';
+  if (min < 60) return `il y a ${min} min`;
+  const h = Math.round(min / 60);
+  if (h < 24) return `il y a ${h} h`;
+  return `il y a ${Math.round(h / 24)} j`;
+}
+
+/** Liste des RDV à venir, les dernières réservations en haut (les « Pause » n'y sont pas). */
 function ListView({ agenda, onAppt }: { agenda: Agenda; onAppt: (a: AppointmentFull) => void }) {
-  const upcoming = agenda.appointments.filter((a) => new Date(a.ends_at) > new Date());
+  const upcoming = agenda.appointments
+    .filter((a) => new Date(a.ends_at) > new Date() && !isPause(a))
+    .sort((a, b) => b.created_at.localeCompare(a.created_at));
   if (upcoming.length === 0) return <p className="muted">Aucun RDV à venir.</p>;
-  let lastDay = '';
   return (
     <div className="stack" style={{ gap: 8 }}>
       {upcoming.map((a) => {
-        const d = parisDay(new Date(a.starts_at));
-        const head = d !== lastDay ? <h3 key={`h${d}`} style={{ margin: '10px 0 0', fontSize: 15 }}>{cap(frenchDate(d))}</h3> : null;
-        lastDay = d;
+        const sd = shortDay(parisDay(new Date(a.starts_at)));
         return (
-          <div key={a.id} className="stack" style={{ gap: 8 }}>
-            {head}
-            <button className={`tl-box ${a.status === 'no_show' ? 'tl-noshow' : 'tl-rdv'}`} onClick={() => onAppt(a)}>
-              <span>{parisHM(new Date(a.starts_at))} · <strong>{a.clients.first_name} {a.clients.last_name}</strong> · {a.services.name}</span>
-              {a.is_first_visit && <span className="badge">NOUVEAU</span>}
-            </button>
-          </div>
+          <button key={a.id} className={`tl-box ${a.status === 'no_show' ? 'tl-noshow' : 'tl-rdv'}`} onClick={() => onAppt(a)}>
+            <span className="stack" style={{ gap: 2 }}>
+              <span style={{ fontWeight: 600 }}>{cap(sd.dow)} {sd.num} à {parisHM(new Date(a.starts_at))} · {a.clients.first_name} {a.clients.last_name}</span>
+              <span style={{ fontSize: 12, opacity: 0.75 }}>{a.services.name} · réservé {ago(a.created_at)}{a.created_by_admin ? ' (par toi)' : ''}</span>
+            </span>
+            {a.is_first_visit && <span className="badge">NOUVEAU</span>}
+          </button>
         );
       })}
     </div>
