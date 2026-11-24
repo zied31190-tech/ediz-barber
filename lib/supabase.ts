@@ -17,7 +17,7 @@ export function db(): SupabaseClient {
 }
 
 export type Service = { id: number; name: string; duration_min: number; price_eur: number; position: number; active: boolean };
-export type Client = { id: number; first_name: string; last_name: string; phone: string | null; email: string | null; banned: boolean; account_at: string | null; created_at: string };
+export type Client = { id: number; first_name: string; last_name: string; phone: string | null; email: string | null; banned: boolean; account_at: string | null; password_hash?: string | null; login_failures?: number; login_locked_until?: string | null; created_at: string };
 export type Appointment = {
   id: number;
   client_id: number;

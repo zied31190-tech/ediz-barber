@@ -155,3 +155,32 @@ export async function sendMail(kind: Kind, a: MailAppt): Promise<void> {
     text: text(kind, a), // version texte : les filtres anti-spam se méfient des mails sans texte brut
   });
 }
+
+/** Mail avec le code de vérification (une seule fois, à la création du compte ou sur un nouveau téléphone). */
+export async function sendLoginCode(email: string, code: string, ttlMin: number): Promise<void> {
+  if (!mailConfigured()) {
+    throw new Error('Envoi de mail non configuré (RESEND_API_KEY + MAIL_FROM, ou GMAIL_USER + GMAIL_APP_PASSWORD)');
+  }
+  const html = `<!doctype html><html lang="fr"><body style="margin:0;background:#E9EBEE;font-family:Arial,Helvetica,sans-serif;color:#0E0F11">
+  <div style="max-width:560px;margin:0 auto;padding:24px">
+    <div style="background:#FFFFFF;border-radius:16px;overflow:hidden">
+      <div style="background:#0E0F11;padding:20px 24px;color:#FFFFFF;font-weight:bold;letter-spacing:3px">EDIZ BARBER</div>
+      <div style="padding:24px">
+        <h1 style="font-size:22px;margin:0 0 8px">Ton code de vérification</h1>
+        <p style="margin:0 0 16px;color:#5C626B">Tape ce code sur le site pour confirmer ton adresse mail. Il est valable ${ttlMin} minutes.</p>
+        <div style="background:#F4F5F7;border-radius:12px;padding:18px;text-align:center;font-size:34px;font-weight:bold;letter-spacing:10px">${code}</div>
+        <p style="font-size:12px;color:#5C626B;margin-top:20px">Tu n'as pas demandé ce code ? Ignore ce mail.</p>
+      </div>
+    </div>
+  </div></body></html>`;
+  const text = [
+    `Ton code de vérification ${SALON.name} :`,
+    '',
+    code,
+    '',
+    `Valable ${ttlMin} minutes.`,
+    '',
+    "Tu n'as pas demandé ce code ? Ignore ce mail.",
+  ].join('\n');
+  await deliver({ to: email, subject: `${code} : ton code de vérification ${SALON.name}`, html, text });
+}
