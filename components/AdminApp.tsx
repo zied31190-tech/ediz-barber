@@ -11,7 +11,8 @@ type Agenda = { appointments: AppointmentFull[]; blocks: Block[]; days: OpenDay[
 type ClientRow = { id: number; first_name: string; last_name: string; phone: string | null; email: string | null; banned: boolean; visits: number; noShows: number };
 
 type Tab = 'planning' | 'horaires' | 'clients' | 'reglages';
-type View = 'jour' | 'semaine' | 'mois' | 'liste';
+type View = 'jour' | '3jours' | 'semaine' | 'mois' | 'liste';
+const VIEW_LABEL: Record<View, string> = { jour: 'Jour', '3jours': '3 jours', semaine: 'Semaine', mois: 'Mois', liste: 'Liste' };
 
 const today = () => parisDay(new Date());
 const hm = (t: string) => t.slice(0, 5);
@@ -21,6 +22,19 @@ const dowIndex = (date: string) => {
 };
 const mondayOf = (date: string) => addDays(date, -dowIndex(date));
 const cap = (s: string) => s[0].toUpperCase() + s.slice(1);
+const toMin = (t: string) => Number(t.slice(0, 2)) * 60 + Number(t.slice(3, 5));
+/** Écart en jours entre deux dates "AAAA-MM-JJ". */
+const dayDiff = (from: string, to: string) => Math.round((Date.parse(to + 'T00:00:00Z') - Date.parse(from + 'T00:00:00Z')) / 86_400_000);
+/** "Aujourd'hui", "Demain", "Après-demain", "Hier"… selon le jour affiché. */
+function relativeDay(date: string): string {
+  const n = dayDiff(today(), date);
+  if (n === 0) return 'Aujourd’hui';
+  if (n === 1) return 'Demain';
+  if (n === 2) return 'Après-demain';
+  if (n === -1) return 'Hier';
+  if (n === -2) return 'Avant-hier';
+  return n > 0 ? `Dans ${n} jours` : `Il y a ${-n} jours`;
+}
 
 async function api(url: string, method = 'GET', body?: unknown) {
   const res = await fetch(url, {
@@ -40,6 +54,7 @@ async function api(url: string, method = 'GET', body?: unknown) {
 
 function rangeFor(view: View, cursor: string): [string, string] {
   if (view === 'jour') return [cursor, cursor];
+  if (view === '3jours') return [cursor, addDays(cursor, 2)];
   if (view === 'semaine') { const m = mondayOf(cursor); return [m, addDays(m, 6)]; }
   if (view === 'mois') {
     const first = cursor.slice(0, 8) + '01';
@@ -59,7 +74,7 @@ export default function AdminApp({ calendarUrl, vapidKey }: { calendarUrl: strin
   const [selected, setSelected] = useState<AppointmentFull | null>(null);
   const [selectedBlock, setSelectedBlock] = useState<Block | null>(null);
   const [adding, setAdding] = useState(false);
-  const [addTime, setAddTime] = useState<string | null>(null); // heure pré-remplie quand on touche une case libre
+  const [addAt, setAddAt] = useState<{ date: string; time: string } | null>(null); // jour + heure pré-remplis quand on touche une case libre
   const [toast, setToast] = useState<string | null>(null);
 
   const refresh = useCallback(() => setReload((r) => r + 1), []);
@@ -79,6 +94,7 @@ export default function AdminApp({ calendarUrl, vapidKey }: { calendarUrl: strin
 
   const move = (dir: number) => {
     if (view === 'jour') setCursor(addDays(cursor, dir));
+    else if (view === '3jours') setCursor(addDays(cursor, 3 * dir));
     else if (view === 'semaine') setCursor(addDays(cursor, 7 * dir));
     else if (view === 'mois') {
       const [y, m] = cursor.split('-').map(Number);
@@ -89,6 +105,10 @@ export default function AdminApp({ calendarUrl, vapidKey }: { calendarUrl: strin
 
   const title = (() => {
     if (view === 'jour') return cap(frenchDate(cursor));
+    if (view === '3jours') {
+      const a = shortDay(cursor), b = shortDay(addDays(cursor, 2));
+      return `${cap(a.dow)} ${a.num} – ${b.dow} ${b.num} ${frenchDate(addDays(cursor, 2)).split(' ')[2]}`;
+    }
     if (view === 'semaine') { const m = mondayOf(cursor); return `Semaine du ${shortDay(m).num} ${frenchDate(m).split(' ')[2]}`; }
     if (view === 'mois') return cap(frenchDate(cursor.slice(0, 8) + '01').split(' ').slice(2).join(' ')) + ' ' + cursor.slice(0, 4);
     return 'Prochains RDV';
@@ -105,24 +125,32 @@ export default function AdminApp({ calendarUrl, vapidKey }: { calendarUrl: strin
             <h1 style={{ margin: 0, fontSize: 22 }}>{title}</h1>
             <span className="muted small">{booked.length} RDV · {total} €</span>
           </div>
-          <div className="tabs" role="tablist">
-            {(['jour', 'semaine', 'mois', 'liste'] as View[]).map((v) => (
-              <button key={v} role="tab" aria-selected={view === v} className={`tab ${view === v ? 'active' : ''}`} onClick={() => setView(v)}>
-                {cap(v)}
+          <div className="tabs" role="tablist" style={{ gridTemplateColumns: 'repeat(5, minmax(0, 1fr))' }}>
+            {(['jour', '3jours', 'semaine', 'mois', 'liste'] as View[]).map((v) => (
+              <button key={v} role="tab" aria-selected={view === v} className={`tab ${view === v ? 'active' : ''}`} onClick={() => setView(v)} style={{ fontSize: 13, padding: '0 2px' }}>
+                {VIEW_LABEL[v]}
               </button>
             ))}
           </div>
           {view !== 'liste' && (
             <div className="row between">
               <button className="btn btn-ghost btn-sm" onClick={() => move(-1)} aria-label="Précédent">‹</button>
-              <button className="btn btn-ghost btn-sm" onClick={() => setCursor(today())}>Aujourd’hui</button>
+              <button className="btn btn-ghost btn-sm" onClick={() => setCursor(today())}
+                aria-label="Revenir à aujourd’hui">
+                {view === 'jour' || view === '3jours' ? relativeDay(cursor) : 'Aujourd’hui'}
+              </button>
               <button className="btn btn-ghost btn-sm" onClick={() => move(1)} aria-label="Suivant">›</button>
             </div>
           )}
           {!agenda && <p className="muted">Chargement…</p>}
           {agenda && view === 'jour' && (
             <DayView date={cursor} agenda={agenda} onAppt={setSelected} onBlock={setSelectedBlock}
-              onFree={(t) => { setAddTime(t); setAdding(true); }} />
+              onFree={(t) => { setAddAt({ date: cursor, time: t }); setAdding(true); }} />
+          )}
+          {agenda && view === '3jours' && (
+            <ThreeDayView start={cursor} agenda={agenda} onAppt={setSelected} onBlock={setSelectedBlock}
+              onFree={(d, t) => { setAddAt({ date: d, time: t }); setAdding(true); }}
+              onDay={(d) => { setCursor(d); setView('jour'); }} />
           )}
           {agenda && view === 'semaine' && (
             <WeekView start={mondayOf(cursor)} agenda={agenda} onDay={(d) => { setCursor(d); setView('jour'); }} />
@@ -131,7 +159,7 @@ export default function AdminApp({ calendarUrl, vapidKey }: { calendarUrl: strin
             <MonthView cursor={cursor} agenda={agenda} onDay={(d) => { setCursor(d); setView('jour'); }} />
           )}
           {agenda && view === 'liste' && <ListView agenda={agenda} onAppt={setSelected} />}
-          <button className="fab" aria-label="Ajouter un RDV ou une pause" onClick={() => { setAddTime(null); setAdding(true); }}>
+          <button className="fab" aria-label="Ajouter un RDV ou une pause" onClick={() => { setAddAt(null); setAdding(true); }}>
             <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg>
           </button>
         </>
@@ -155,7 +183,7 @@ export default function AdminApp({ calendarUrl, vapidKey }: { calendarUrl: strin
         </Sheet>
       )}
       {adding && agenda && (
-        <AddSheet services={agenda.services} date={view === 'jour' ? cursor : today()} time={addTime} onClose={() => setAdding(false)} onDone={(m) => { setAdding(false); flash(m); refresh(); }} />
+        <AddSheet services={agenda.services} date={addAt?.date ?? (view === 'jour' || view === '3jours' ? cursor : today())} time={addAt?.time ?? null} onClose={() => setAdding(false)} onDone={(m) => { setAdding(false); flash(m); refresh(); }} />
       )}
 
       {toast && (
@@ -187,39 +215,42 @@ type Row =
   | { kind: 'block'; start: Date; end: Date; block: Block }
   | { kind: 'free' | 'closed'; start: Date; end: Date };
 
+/** RDV, pauses et créneaux libres (par tranches de 30 min) d'une journée, dans l'ordre. */
+function dayRows(date: string, agenda: Agenda): { open: OpenDay | null; rows: Row[] } {
+  const open = agenda.days.find((d) => d.day === date);
+  const events: Row[] = [
+    ...agenda.appointments.filter((a) => parisDay(new Date(a.starts_at)) === date)
+      .map((a) => ({ kind: 'appt' as const, start: new Date(a.starts_at), end: new Date(a.ends_at), appt: a })),
+    ...agenda.blocks.filter((b) => parisDay(new Date(b.starts_at)) === date)
+      .map((b) => ({ kind: 'block' as const, start: new Date(b.starts_at), end: new Date(b.ends_at), block: b })),
+  ].sort((a, b) => a.start.getTime() - b.start.getTime());
+  if (!open) return { open: null, rows: events };
+
+  // On intercale les créneaux libres (par tranches de 30 min) entre les RDV et les pauses.
+  const out: Row[] = [];
+  const openStart = parisToDate(date, open.start_time);
+  const openEnd = parisToDate(date, open.end_time);
+  let cur = openStart;
+  const pushFree = (until: Date) => {
+    while (cur.getTime() + 15 * 60_000 <= until.getTime()) {
+      const next = new Date(Math.min(cur.getTime() + 30 * 60_000, until.getTime()));
+      out.push({ kind: 'free', start: cur, end: next });
+      cur = next;
+    }
+  };
+  for (const e of events) {
+    if (e.start > cur && cur < openEnd) pushFree(new Date(Math.min(e.start.getTime(), openEnd.getTime())));
+    out.push(e);
+    if (e.end > cur) cur = e.end;
+  }
+  if (cur < openEnd) pushFree(openEnd);
+  return { open, rows: out };
+}
+
 function DayView({ date, agenda, onAppt, onBlock, onFree }: {
   date: string; agenda: Agenda; onAppt: (a: AppointmentFull) => void; onBlock: (b: Block) => void; onFree: (time: string) => void;
 }) {
-  const rows = useMemo(() => {
-    const open = agenda.days.find((d) => d.day === date);
-    const events: Row[] = [
-      ...agenda.appointments.filter((a) => parisDay(new Date(a.starts_at)) === date)
-        .map((a) => ({ kind: 'appt' as const, start: new Date(a.starts_at), end: new Date(a.ends_at), appt: a })),
-      ...agenda.blocks.filter((b) => parisDay(new Date(b.starts_at)) === date)
-        .map((b) => ({ kind: 'block' as const, start: new Date(b.starts_at), end: new Date(b.ends_at), block: b })),
-    ].sort((a, b) => a.start.getTime() - b.start.getTime());
-    if (!open) return { open: null, rows: events };
-
-    // On intercale les créneaux libres (par tranches de 30 min) entre les RDV et les pauses.
-    const out: Row[] = [];
-    const openStart = parisToDate(date, open.start_time);
-    const openEnd = parisToDate(date, open.end_time);
-    let cur = openStart;
-    const pushFree = (until: Date) => {
-      while (cur.getTime() + 15 * 60_000 <= until.getTime()) {
-        const next = new Date(Math.min(cur.getTime() + 30 * 60_000, until.getTime()));
-        out.push({ kind: 'free', start: cur, end: next });
-        cur = next;
-      }
-    };
-    for (const e of events) {
-      if (e.start > cur && cur < openEnd) pushFree(new Date(Math.min(e.start.getTime(), openEnd.getTime())));
-      out.push(e);
-      if (e.end > cur) cur = e.end;
-    }
-    if (cur < openEnd) pushFree(openEnd);
-    return { open, rows: out };
-  }, [agenda, date]);
+  const rows = useMemo(() => dayRows(date, agenda), [agenda, date]);
 
   return (
     <div className="timeline">
@@ -259,6 +290,113 @@ function DayView({ date, agenda, onAppt, onBlock, onFree }: {
 }
 
 // ---------- Vue Semaine ----------
+const PX_PER_MIN = 1.6; // 30 min = 48 px
+
+/** Vue 3 jours : trois colonnes alignées sur la même échelle d'heures. Touche une case libre pour ajouter un RDV. */
+function ThreeDayView({ start, agenda, onAppt, onBlock, onFree, onDay }: {
+  start: string; agenda: Agenda; onAppt: (a: AppointmentFull) => void; onBlock: (b: Block) => void;
+  onFree: (date: string, time: string) => void; onDay: (date: string) => void;
+}) {
+  const days = useMemo(() => [0, 1, 2].map((i) => {
+    const date = addDays(start, i);
+    return { date, ...dayRows(date, agenda) };
+  }), [agenda, start]);
+
+  // Plage horaire commune : du plus tôt au plus tard des trois jours (ouverture, RDV ou pause).
+  const bounds = useMemo(() => {
+    let lo = Infinity, hi = -Infinity;
+    for (const d of days) {
+      if (d.open) { lo = Math.min(lo, toMin(d.open.start_time)); hi = Math.max(hi, toMin(d.open.end_time)); }
+      for (const r of d.rows) { lo = Math.min(lo, toMin(parisHM(r.start))); hi = Math.max(hi, toMin(parisHM(r.end)) || 24 * 60); }
+    }
+    if (lo === Infinity) return null;
+    return { lo: Math.floor(lo / 60) * 60, hi: Math.ceil(hi / 60) * 60 };
+  }, [days]);
+
+  const header = (
+    <div style={{ display: 'grid', gridTemplateColumns: '40px repeat(3, minmax(0, 1fr))', gap: 6 }}>
+      <span />
+      {days.map((d) => {
+        const sd = shortDay(d.date);
+        const isToday = d.date === today();
+        return (
+          <button key={d.date} className="week-head" onClick={() => onDay(d.date)}
+            style={isToday ? { background: 'var(--text)', color: 'var(--bg)' } : undefined}>
+            {sd.dow} {sd.num}
+          </button>
+        );
+      })}
+    </div>
+  );
+
+  if (!bounds) {
+    return (
+      <div className="stack" style={{ gap: 10 }}>
+        {header}
+        <div className="tl-box tl-closed">Aucune journée ouverte sur ces 3 jours · va dans « Horaires »</div>
+      </div>
+    );
+  }
+
+  const height = (bounds.hi - bounds.lo) * PX_PER_MIN;
+  const top = (d: Date) => (toMin(parisHM(d)) - bounds.lo) * PX_PER_MIN;
+  const len = (a: Date, b: Date) => Math.max(20, ((toMin(parisHM(b)) || 24 * 60) - toMin(parisHM(a))) * PX_PER_MIN - 4);
+  const hours: number[] = [];
+  for (let m = bounds.lo; m < bounds.hi; m += 60) hours.push(m);
+
+  return (
+    <div className="stack" style={{ gap: 10 }}>
+      {header}
+      <div style={{ display: 'grid', gridTemplateColumns: '40px repeat(3, minmax(0, 1fr))', gap: 6 }}>
+        <div style={{ position: 'relative', height }}>
+          {hours.map((m) => (
+            <span key={m} className="tl-time" style={{ position: 'absolute', top: (m - bounds.lo) * PX_PER_MIN, padding: 0 }}>
+              {String(m / 60).padStart(2, '0')}:00
+            </span>
+          ))}
+        </div>
+        {days.map((d) => (
+          <div key={d.date} style={{ position: 'relative', height }}>
+            {!d.open && d.rows.length === 0 && (
+              <div className="tl-box tl-closed" style={{ position: 'absolute', inset: 0, alignItems: 'flex-start', fontSize: 12 }}>Fermé</div>
+            )}
+            {d.rows.map((r, i) => {
+              const pos: React.CSSProperties = { position: 'absolute', left: 0, right: 0, top: top(r.start), height: len(r.start, r.end), minHeight: 0, padding: '4px 6px', fontSize: 12, borderRadius: 8, alignItems: 'flex-start', overflow: 'hidden' };
+              if (r.kind === 'appt') {
+                return (
+                  <button key={i} className={`tl-box ${r.appt.status === 'no_show' ? 'tl-noshow' : 'tl-rdv'}`} style={pos} onClick={() => onAppt(r.appt)}
+                    aria-label={`${parisHM(r.start)} ${r.appt.clients.first_name} ${r.appt.clients.last_name}`}>
+                    <span className="stack" style={{ gap: 0, minWidth: 0 }}>
+                      <span style={{ opacity: 0.75 }}>{parisHM(r.start)}</span>
+                      <span style={{ fontWeight: 600, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{r.appt.clients.first_name}</span>
+                    </span>
+                  </button>
+                );
+              }
+              if (r.kind === 'block') {
+                return (
+                  <button key={i} className="tl-box tl-pause" style={pos} onClick={() => onBlock(r.block)}>
+                    <span style={{ whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{r.block.label}</span>
+                  </button>
+                );
+              }
+              if (r.kind === 'free') {
+                return (
+                  <button key={i} className="tl-box tl-free" style={{ ...pos, justifyContent: 'center', alignItems: 'center' }}
+                    onClick={() => onFree(d.date, parisHM(r.start))} aria-label={`Ajouter un RDV le ${d.date} à ${parisHM(r.start)}`}>
+                    <span aria-hidden="true" style={{ fontSize: 16 }}>+</span>
+                  </button>
+                );
+              }
+              return null;
+            })}
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
 function WeekView({ start, agenda, onDay }: { start: string; agenda: Agenda; onDay: (d: string) => void }) {
   const days = Array.from({ length: 7 }, (_, i) => addDays(start, i));
   return (

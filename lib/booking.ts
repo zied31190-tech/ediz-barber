@@ -49,7 +49,8 @@ type Result = { ok: true; token: string } | { ok: false; status: number; error: 
 type ClientInput = { firstName: string; lastName: string; phone: string | null; email: string | null; anonymous?: boolean };
 
 /** Nom affiché pour un RDV ajouté à la main sans nom. */
-export const NO_NAME = 'Sans nom';
+export const NO_NAME = 'Pause';
+const OLD_NO_NAME = 'Sans nom'; // ancien libellé, renommé automatiquement
 
 /** Retrouve le client (par téléphone) ou le crée. Met à jour son nom / mail s'ils ont changé. */
 async function upsertClient(c: ClientInput): Promise<Client> {
@@ -65,10 +66,13 @@ async function upsertClient(c: ClientInput): Promise<Client> {
     }
   }
   if (c.anonymous && !c.phone && !c.email) {
-    // RDV sans nom ni contact : une seule fiche « Sans nom » partagée, pour ne pas remplir la liste des clients.
+    // RDV sans nom ni contact : une seule fiche « Pause » partagée, pour ne pas remplir la liste des clients.
     const { data: shared } = await db().from('clients').select('*')
-      .eq('first_name', NO_NAME).is('phone', null).is('email', null).limit(1);
-    if (shared?.[0]) return shared[0] as Client;
+      .in('first_name', [NO_NAME, OLD_NO_NAME]).is('phone', null).is('email', null).limit(1);
+    if (shared?.[0]) {
+      if (shared[0].first_name !== NO_NAME) await db().from('clients').update({ first_name: NO_NAME }).eq('id', shared[0].id);
+      return { ...shared[0], first_name: NO_NAME } as Client;
+    }
   }
   const { data, error } = await db().from('clients')
     .insert({ first_name: c.firstName, last_name: c.lastName, phone: c.phone, email: c.email })
@@ -164,7 +168,7 @@ export async function bookOnline(client: Client, body: Record<string, unknown>):
 
 /** RDV ajouté à la main par toi dans l'admin (client au téléphone, etc.). */
 export async function bookByAdmin(body: Record<string, unknown>): Promise<Result> {
-  // Le nom est facultatif : sans nom, le RDV s'affiche « Sans nom ».
+  // Le nom est facultatif : sans nom, le RDV s'affiche « Pause ».
   const givenFirst = cleanName(String(body.firstName ?? ''));
   const anonymous = !givenFirst;
   const firstName = givenFirst ?? NO_NAME;
