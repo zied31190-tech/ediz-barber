@@ -74,7 +74,7 @@ function rangeFor(view: View, cursor: string): [string, string] {
 // ---------- Composant principal ----------
 export default function AdminApp({ calendarUrl, vapidKey }: { calendarUrl: string | null; vapidKey: string | null }) {
   const [tab, setTab] = useState<Tab>('planning');
-  const [view, setView] = useState<View>('jour');
+  const [view, setView] = useState<View>('travail'); // à l'ouverture : les 3 prochains jours travaillés
   const [cursor, setCursor] = useState(today());
   const [agenda, setAgenda] = useState<Agenda | null>(null);
   const [reload, setReload] = useState(0);
