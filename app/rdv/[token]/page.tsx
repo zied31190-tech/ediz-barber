@@ -62,9 +62,6 @@ export default async function RdvPage({
         {!cancelled && !past && (
           <>
             <a className="btn btn-light" href={`/api/ics/${a.cancel_token}`}>Ajouter à mon calendrier</a>
-            <p className="small muted" style={{ textAlign: 'center', margin: 0 }}>
-              Un empêchement ? Préviens-moi au plus vite sur Instagram.
-            </p>
           </>
         )}
         {cancelled && <a className="btn btn-primary" href="/">Reprendre un RDV</a>}

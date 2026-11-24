@@ -70,7 +70,6 @@ function html(kind: Kind, a: MailAppt): string {
     actions = btn(SITE_URL, 'Reprendre un RDV');
   } else {
     actions =
-      `<p style="font-size:14px;margin:16px 0 0">Un empêchement de dernière minute ? Préviens-moi au plus vite sur Instagram.</p>` +
       btn(SALON.instagramUrl, `Me contacter · @${SALON.instagram}`);
   }
 
