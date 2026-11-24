@@ -33,3 +33,6 @@ Voir le guide pas à pas fourni avec le projet (Supabase → Gmail → Vercel �
 
 ## Modifier les prestations
 Supabase → Table Editor → `services`. Mettre `active` à `false` pour masquer une prestation sans la supprimer.
+
+## Déploiement
+Vercel (plan Hobby) ne déploie que les commits dont l’auteur est le propriétaire du compte : les commits doivent être signés avec le compte GitHub zied31190-tech.
