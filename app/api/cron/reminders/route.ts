@@ -3,6 +3,9 @@ import { createHash, timingSafeEqual } from 'node:crypto';
 import { db, AppointmentFull } from '@/lib/supabase';
 import { shouldSendEve, shouldSend3h } from '@/lib/reminders';
 import { sendMail } from '@/lib/mail';
+import { notifyClient } from '@/lib/push';
+import { parisHM } from '@/lib/time';
+import { SALON } from '@/lib/config';
 
 export const dynamic = 'force-dynamic';
 
@@ -43,7 +46,20 @@ export async function GET(req: Request) {
       if (!due) continue;
       // On marque d'abord comme envoyé (évite un double envoi si deux appels se croisent).
       const { data: claimed } = await db().from('appointments').update({ [col]: true }).eq('id', a.id).eq(col, false).select('id');
-      if (!claimed || claimed.length === 0 || !mail) continue;
+      if (!claimed || claimed.length === 0) continue;
+
+      // Notification sur le téléphone du client (s'il l'a activée). Un échec n'empêche pas le mail.
+      const hour = parisHM(r.starts_at);
+      try {
+        await notifyClient(
+          a.clients.id,
+          kind === 'eve' ? `Rappel : demain à ${hour}` : `Rappel : aujourd'hui à ${hour}`,
+          `${a.services.name} chez ${SALON.name}. Merci d'arriver à l'heure !`,
+          `/rdv/${a.cancel_token}`,
+        );
+      } catch (e) { console.error('Notif client échouée', a.id, e); }
+
+      if (!mail) continue;
       try {
         await sendMail(kind, mail);
         sent++;

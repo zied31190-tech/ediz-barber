@@ -1,9 +1,22 @@
+import type { Metadata } from 'next';
 import { notFound } from 'next/navigation';
+import ClientNotifyButton from '@/components/ClientNotifyButton';
 import { db, AppointmentFull } from '@/lib/supabase';
 import { SALON } from '@/lib/config';
 import { frenchDate, parisDay, parisHM } from '@/lib/time';
 
 export const dynamic = 'force-dynamic';
+
+// Permet au client d'ajouter sa page de RDV sur l'écran d'accueil (nécessaire pour les notifications sur iPhone).
+export async function generateMetadata({ params }: { params: Promise<{ token: string }> }): Promise<Metadata> {
+  const { token } = await params;
+  return {
+    title: 'Ton RDV · Ediz Barber',
+    manifest: `/api/manifest/${token}`,
+    appleWebApp: { capable: true, title: 'Ediz Barber', statusBarStyle: 'black-translucent' },
+    robots: { index: false, follow: false },
+  };
+}
 
 // Page du RDV : confirmation juste après la réservation, et lien "voir mon RDV" envoyé par mail.
 export default async function RdvPage({
@@ -68,13 +81,15 @@ export default async function RdvPage({
         </p>
       )}
 
+      {!cancelled && !past && <ClientNotifyButton token={a.cancel_token} />}
+
       <div className="stack" style={{ alignSelf: 'stretch', marginTop: 'auto', gap: 10 }}>
         {!cancelled && !past && (
           <>
             <a className="btn btn-light" href={`/api/ics/${a.cancel_token}`}>Ajouter à mon calendrier</a>
           </>
         )}
-        {cancelled && <a className="btn btn-primary" href="/">Reprendre un RDV</a>}
+        <a className={`btn ${cancelled ? 'btn-primary' : 'btn-ghost'}`} href="/">{cancelled ? 'Reprendre un RDV' : 'Prendre un autre RDV'}</a>
         <a href={SALON.instagramUrl} className="btn" style={{ minHeight: 44, fontSize: 14, fontWeight: 500 }}>Une question ? @{SALON.instagram}</a>
       </div>
     </main>
