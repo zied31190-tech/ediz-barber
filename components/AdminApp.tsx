@@ -57,7 +57,8 @@ async function api(url: string, method = 'GET', body?: unknown) {
 
 function rangeFor(view: View, cursor: string): [string, string] {
   if (view === 'jour') return [cursor, cursor];
-  if (view === '3jours') return [cursor, addDays(cursor, 2)];
+  // 3 jours : on charge large (±31 j) pour trouver les 3 prochains jours travaillés en sautant les jours fermés.
+  if (view === '3jours') return [addDays(cursor, -31), addDays(cursor, 31)];
   if (view === 'semaine') { const m = mondayOf(cursor); return [m, addDays(m, 6)]; }
   if (view === 'mois') {
     const first = cursor.slice(0, 8) + '01';
@@ -95,9 +96,25 @@ export default function AdminApp({ calendarUrl, vapidKey }: { calendarUrl: strin
     return () => document.removeEventListener('visibilitychange', onVis);
   }, [refresh]);
 
+  // Jours travaillés = journées ouvertes dans « Horaires », ou jours avec un RDV / une pause.
+  const workDays = useMemo(() => {
+    if (!agenda) return [];
+    const set = new Set<string>(agenda.days.map((d) => d.day));
+    for (const a of agenda.appointments) set.add(parisDay(new Date(a.starts_at)));
+    for (const b of agenda.blocks) set.add(parisDay(new Date(b.starts_at)));
+    return [...set].sort();
+  }, [agenda]);
+  const shownDays = workDays.filter((d) => d >= cursor).slice(0, 3);
+
   const move = (dir: number) => {
     if (view === 'jour') setCursor(addDays(cursor, dir));
-    else if (view === '3jours') setCursor(addDays(cursor, 3 * dir));
+    else if (view === '3jours') {
+      if (dir > 0) setCursor(shownDays.length ? addDays(shownDays[shownDays.length - 1], 1) : addDays(cursor, 3));
+      else {
+        const before = workDays.filter((d) => d < cursor);
+        setCursor(before.length ? before[Math.max(0, before.length - 3)] : addDays(cursor, -3));
+      }
+    }
     else if (view === 'semaine') setCursor(addDays(cursor, 7 * dir));
     else if (view === 'mois') {
       const [y, m] = cursor.split('-').map(Number);
@@ -109,15 +126,19 @@ export default function AdminApp({ calendarUrl, vapidKey }: { calendarUrl: strin
   const title = (() => {
     if (view === 'jour') return cap(frenchDate(cursor));
     if (view === '3jours') {
-      const a = shortDay(cursor), b = shortDay(addDays(cursor, 2));
-      return `${cap(a.dow)} ${a.num} – ${b.dow} ${b.num} ${frenchDate(addDays(cursor, 2)).split(' ')[2]}`;
+      if (!shownDays.length) return 'Prochains jours';
+      const first = shownDays[0], last = shownDays[shownDays.length - 1];
+      const a = shortDay(first), b = shortDay(last);
+      const month = frenchDate(last).split(' ')[2];
+      return first === last ? `${cap(a.dow)} ${a.num} ${month}` : `${cap(a.dow)} ${a.num} – ${b.dow} ${b.num} ${month}`;
     }
     if (view === 'semaine') { const m = mondayOf(cursor); return `Semaine du ${shortDay(m).num} ${frenchDate(m).split(' ')[2]}`; }
     if (view === 'mois') return cap(frenchDate(cursor.slice(0, 8) + '01').split(' ').slice(2).join(' ')) + ' ' + cursor.slice(0, 4);
     return 'Prochains RDV';
   })();
 
-  const booked = (agenda?.appointments || []).filter((a) => a.status === 'booked' && !isPause(a));
+  const booked = (agenda?.appointments || []).filter((a) => a.status === 'booked' && !isPause(a)
+    && (view !== '3jours' || shownDays.includes(parisDay(new Date(a.starts_at)))));
   const total = booked.reduce((s, a) => s + a.services.price_eur, 0);
 
   return (
@@ -126,7 +147,7 @@ export default function AdminApp({ calendarUrl, vapidKey }: { calendarUrl: strin
         <>
           <div className="row between">
             <h1 style={{ margin: 0, fontSize: 22 }}>{title}</h1>
-            <span className="muted small">{booked.length} RDV · {total} €</span>
+            <span className="muted small" style={{ whiteSpace: 'nowrap' }}>{booked.length} RDV · {total} €</span>
           </div>
           <div className="tabs" role="tablist" style={{ gridTemplateColumns: 'repeat(5, minmax(0, 1fr))' }}>
             {(['jour', '3jours', 'semaine', 'mois', 'liste'] as View[]).map((v) => (
@@ -140,7 +161,7 @@ export default function AdminApp({ calendarUrl, vapidKey }: { calendarUrl: strin
               <button className="btn btn-ghost btn-sm" onClick={() => move(-1)} aria-label="Précédent">‹</button>
               <button className="btn btn-ghost btn-sm" onClick={() => setCursor(today())}
                 aria-label="Revenir à aujourd’hui">
-                {view === 'jour' || view === '3jours' ? relativeDay(cursor) : 'Aujourd’hui'}
+                {view === 'jour' ? relativeDay(cursor) : view === '3jours' ? relativeDay(shownDays[0] ?? cursor) : 'Aujourd’hui'}
               </button>
               <button className="btn btn-ghost btn-sm" onClick={() => move(1)} aria-label="Suivant">›</button>
             </div>
@@ -151,7 +172,7 @@ export default function AdminApp({ calendarUrl, vapidKey }: { calendarUrl: strin
               onFree={(t) => { setAddAt({ date: cursor, time: t }); setAdding(true); }} />
           )}
           {agenda && view === '3jours' && (
-            <ThreeDayView start={cursor} agenda={agenda} onAppt={setSelected} onBlock={setSelectedBlock}
+            <ThreeDayView dates={shownDays} agenda={agenda} onAppt={setSelected} onBlock={setSelectedBlock}
               onFree={(d, t) => { setAddAt({ date: d, time: t }); setAdding(true); }}
               onDay={(d) => { setCursor(d); setView('jour'); }} />
           )}
@@ -186,7 +207,7 @@ export default function AdminApp({ calendarUrl, vapidKey }: { calendarUrl: strin
         </Sheet>
       )}
       {adding && agenda && (
-        <AddSheet services={agenda.services} date={addAt?.date ?? (view === 'jour' || view === '3jours' ? cursor : today())} time={addAt?.time ?? null} onClose={() => setAdding(false)} onDone={(m) => { setAdding(false); flash(m); refresh(); }} />
+        <AddSheet services={agenda.services} date={addAt?.date ?? (view === 'jour' ? cursor : view === '3jours' ? (shownDays[0] ?? cursor) : today())} time={addAt?.time ?? null} onClose={() => setAdding(false)} onDone={(m) => { setAdding(false); flash(m); refresh(); }} />
       )}
 
       {toast && (
@@ -296,14 +317,12 @@ function DayView({ date, agenda, onAppt, onBlock, onFree }: {
 const PX_PER_MIN = 1.6; // 30 min = 48 px
 
 /** Vue 3 jours : trois colonnes alignées sur la même échelle d'heures. Touche une case libre pour ajouter un RDV. */
-function ThreeDayView({ start, agenda, onAppt, onBlock, onFree, onDay }: {
-  start: string; agenda: Agenda; onAppt: (a: AppointmentFull) => void; onBlock: (b: Block) => void;
+function ThreeDayView({ dates, agenda, onAppt, onBlock, onFree, onDay }: {
+  dates: string[]; agenda: Agenda; onAppt: (a: AppointmentFull) => void; onBlock: (b: Block) => void;
   onFree: (date: string, time: string) => void; onDay: (date: string) => void;
 }) {
-  const days = useMemo(() => [0, 1, 2].map((i) => {
-    const date = addDays(start, i);
-    return { date, ...dayRows(date, agenda) };
-  }), [agenda, start]);
+  // Seulement les jours travaillés (les jours fermés sont sautés)
+  const days = useMemo(() => dates.map((date) => ({ date, ...dayRows(date, agenda) })), [agenda, dates]);
 
   // Plage horaire commune : du plus tôt au plus tard des trois jours (ouverture, RDV ou pause).
   const bounds = useMemo(() => {
@@ -317,7 +336,7 @@ function ThreeDayView({ start, agenda, onAppt, onBlock, onFree, onDay }: {
   }, [days]);
 
   const header = (
-    <div style={{ display: 'grid', gridTemplateColumns: '40px repeat(3, minmax(0, 1fr))', gap: 6 }}>
+    <div style={{ display: 'grid', gridTemplateColumns: `40px repeat(${Math.max(1, days.length)}, minmax(0, 1fr))`, gap: 6 }}>
       <span />
       {days.map((d) => {
         const sd = shortDay(d.date);
@@ -336,7 +355,7 @@ function ThreeDayView({ start, agenda, onAppt, onBlock, onFree, onDay }: {
     return (
       <div className="stack" style={{ gap: 10 }}>
         {header}
-        <div className="tl-box tl-closed">Aucune journée ouverte sur ces 3 jours · va dans « Horaires »</div>
+        <div className="tl-box tl-closed">Aucun jour de travail dans le mois qui vient · ouvre des journées dans « Horaires »</div>
       </div>
     );
   }
@@ -350,7 +369,7 @@ function ThreeDayView({ start, agenda, onAppt, onBlock, onFree, onDay }: {
   return (
     <div className="stack" style={{ gap: 10 }}>
       {header}
-      <div style={{ display: 'grid', gridTemplateColumns: '40px repeat(3, minmax(0, 1fr))', gap: 6 }}>
+      <div style={{ display: 'grid', gridTemplateColumns: `40px repeat(${Math.max(1, days.length)}, minmax(0, 1fr))`, gap: 6 }}>
         <div style={{ position: 'relative', height }}>
           {hours.map((m) => (
             <span key={m} className="tl-time" style={{ position: 'absolute', top: (m - bounds.lo) * PX_PER_MIN, padding: 0 }}>
