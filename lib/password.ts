@@ -27,9 +27,9 @@ export async function verifyPassword(password: string, stored: string | null): P
   return key.length === expected.length && timingSafeEqual(key, expected);
 }
 
-/** Règle simple et lisible pour les clients : 8 caractères minimum. */
+/** Règle simple pour les clients : 4 caractères minimum (le blocage après 5 erreurs limite les essais au hasard). */
 export function passwordError(password: string): string | null {
-  if (password.length < 8) return 'Ton mot de passe doit faire au moins 8 caractères.';
+  if (password.length < 4) return 'Ton mot de passe doit faire au moins 4 caractères.';
   if (password.length > 200) return 'Mot de passe trop long.';
   return null;
 }

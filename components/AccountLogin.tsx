@@ -77,8 +77,8 @@ export default function AccountLogin({ onDone }: { onDone: () => void }) {
   const passwordField = (label: string, autoComplete: string) => (
     <label className="field">{label}
       <div style={{ position: 'relative' }}>
-        <input className="input" required minLength={8} type={showPwd ? 'text' : 'password'} autoComplete={autoComplete}
-          placeholder="8 caractères minimum" value={form.password} onChange={set('password')} style={{ paddingRight: 84 }} />
+        <input className="input" required minLength={4} type={showPwd ? 'text' : 'password'} autoComplete={autoComplete}
+          placeholder="4 caractères minimum" value={form.password} onChange={set('password')} style={{ paddingRight: 84 }} />
         <button type="button" onClick={() => setShowPwd(!showPwd)} className="small"
           style={{ position: 'absolute', right: 6, top: '50%', transform: 'translateY(-50%)', background: 'none', border: 0, color: 'var(--accent)', padding: 8, cursor: 'pointer' }}>
           {showPwd ? 'Masquer' : 'Afficher'}
