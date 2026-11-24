@@ -67,6 +67,8 @@ export default async function RdvPage({
         </div>
       )}
 
+      {!cancelled && !past && <ClientNotifyButton token={a.cancel_token} />}
+
       <div className="card stack" style={{ alignSelf: 'stretch' }}>
         <div className="row between"><span className="muted">Prestation</span><strong>{a.services.name} · {a.services.price_eur} €</strong></div>
         <div className="row between"><span className="muted">Date</span><strong>{date[0].toUpperCase() + date.slice(1)}</strong></div>
@@ -80,8 +82,6 @@ export default async function RdvPage({
           la prestation sera à régler avant ta prochaine réservation.
         </p>
       )}
-
-      {!cancelled && !past && <ClientNotifyButton token={a.cancel_token} />}
 
       <div className="stack" style={{ alignSelf: 'stretch', marginTop: 'auto', gap: 10 }}>
         {!cancelled && !past && (

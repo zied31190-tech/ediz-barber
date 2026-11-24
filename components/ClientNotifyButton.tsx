@@ -16,6 +16,7 @@ type State = 'loading' | 'ready' | 'on' | 'ios-install' | 'unsupported' | 'denie
 export default function ClientNotifyButton({ token }: { token: string }) {
   const [state, setState] = useState<State>('loading');
   const [busy, setBusy] = useState(false);
+  const [showIosSteps, setShowIosSteps] = useState(false);
   const vapid = process.env.NEXT_PUBLIC_VAPID_PUBLIC_KEY;
 
   useEffect(() => {
@@ -65,12 +66,18 @@ export default function ClientNotifyButton({ token }: { token: string }) {
         <>
           <span className="small muted" style={{ lineHeight: 1.5 }}>En plus du mail, reçois une notification la veille à 21 h et 3 h avant ton RDV.</span>
           <button type="button" className="btn btn-primary" disabled={busy} onClick={enable}>
-            {busy ? 'Activation…' : 'Recevoir mes rappels en notification'}
+            {busy ? 'Activation…' : '🔔 Activer les notifications'}
           </button>
         </>
       )}
       {state === 'on' && <span className="small" style={{ color: 'var(--accent)' }}>✓ Rappels par notification activés sur cet appareil.</span>}
-      {state === 'ios-install' && (
+      {state === 'ios-install' && !showIosSteps && (
+        <>
+          <span className="small muted" style={{ lineHeight: 1.5 }}>En plus du mail, reçois une notification la veille à 21 h et 3 h avant ton RDV.</span>
+          <button type="button" className="btn btn-primary" onClick={() => setShowIosSteps(true)}>🔔 Activer les notifications</button>
+        </>
+      )}
+      {state === 'ios-install' && showIosSteps && (
         <span className="small muted" style={{ lineHeight: 1.6 }}>
           Sur iPhone, les notifications marchent seulement depuis l’écran d’accueil :<br />
           1. Appuie sur <strong>Partager</strong> (le carré avec la flèche) en bas de Safari.<br />
