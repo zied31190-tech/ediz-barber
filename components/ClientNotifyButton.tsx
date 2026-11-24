@@ -76,6 +76,7 @@ export default function ClientNotifyButton({ token }: { token: string }) {
           1. Appuie sur <strong>Partager</strong> (le carré avec la flèche) en bas de Safari.<br />
           2. Choisis <strong>« Sur l’écran d’accueil »</strong>, puis <strong>Ajouter</strong>.<br />
           3. Ouvre <strong>Ediz Barber</strong> depuis la nouvelle icône : un bouton te proposera d’activer les rappels.
+          <br /><a href="/rappels">Voir le tuto en images</a>
         </span>
       )}
       {state === 'denied' && (

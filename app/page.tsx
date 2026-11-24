@@ -36,6 +36,8 @@ export default async function Home() {
         ))}
       </div>
 
+      <a href="/rappels" className="small" style={{ textAlign: 'center' }}>Recevoir mes rappels en notification : le tuto</a>
+
       <div className="card stack" style={{ marginTop: 'auto', background: 'transparent' }}>
         <span className="muted small">Une question ? Écris-moi sur Instagram.</span>
         <a href={SALON.instagramUrl} className="row" style={{ fontWeight: 600, textDecoration: 'none', minHeight: 44 }}>
