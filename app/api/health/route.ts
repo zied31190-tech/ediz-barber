@@ -35,5 +35,17 @@ export async function GET(req: Request) {
   } catch (e) {
     database = `exception : ${(e as Error).message}`;
   }
-  return NextResponse.json({ env, supabaseUrl: urlCheck, database });
+  // Test de connexion à Gmail (sans envoyer de mail)
+  let gmail: string;
+  try {
+    const nodemailer = (await import('nodemailer')).default;
+    await nodemailer.createTransport({
+      host: 'smtp.gmail.com', port: 465, secure: true,
+      auth: { user: process.env.GMAIL_USER, pass: process.env.GMAIL_APP_PASSWORD },
+    }).verify();
+    gmail = 'ok (connexion acceptée)';
+  } catch (e) {
+    gmail = `erreur : ${(e as Error).message}`;
+  }
+  return NextResponse.json({ env, supabaseUrl: urlCheck, database, gmail });
 }
