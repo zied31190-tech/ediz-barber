@@ -92,6 +92,27 @@ function html(kind: Kind, a: MailAppt): string {
   </div></body></html>`;
 }
 
+function text(kind: Kind, a: MailAppt): string {
+  const date = frenchDate(parisDay(a.startsAt));
+  const intro = {
+    confirmation: `C'est réservé, ${a.firstName} !`,
+    eve: `Salut ${a.firstName}, on se voit demain !`,
+    '3h': `Salut ${a.firstName}, on se voit tout à l'heure !`,
+    cancelled: `Ton RDV est bien annulé, ${a.firstName}.`,
+  }[kind];
+  const lines = [
+    intro,
+    '',
+    `${a.serviceName} · ${a.price} €`,
+    `${date[0].toUpperCase() + date.slice(1)} · ${parisHM(a.startsAt)} – ${parisHM(a.endsAt)}`,
+    SALON.city,
+  ];
+  if (kind !== 'cancelled') lines.push('', 'À retenir :', ...RULES.map((r) => `- ${r}`));
+  if (kind === 'confirmation') lines.push('', `Voir mon RDV : ${SITE_URL}/rdv/${a.cancelToken}`);
+  lines.push('', `Une question ? Instagram @${SALON.instagram}`, '', SALON.name);
+  return lines.join('\n');
+}
+
 export async function sendMail(kind: Kind, a: MailAppt): Promise<void> {
   if (!process.env.GMAIL_USER || !process.env.GMAIL_APP_PASSWORD) {
     console.warn('Mail non envoyé : GMAIL_USER / GMAIL_APP_PASSWORD manquants');
@@ -102,5 +123,7 @@ export async function sendMail(kind: Kind, a: MailAppt): Promise<void> {
     to: a.email,
     subject: subject(kind, a),
     html: html(kind, a),
+    text: text(kind, a), // version texte : les filtres anti-spam se méfient des mails sans texte brut
+    replyTo: process.env.GMAIL_USER,
   });
 }
