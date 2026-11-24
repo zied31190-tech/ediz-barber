@@ -75,7 +75,8 @@ label.field { display: flex; flex-direction: column; gap: 6px; font-size: 13px; 
 .tl-rdv { background: var(--text); color: var(--bg); }
 .tl-noshow { background: #3A2422; color: #FFD2CC; }
 .tl-pause { background: var(--border); color: #D5D8DD; }
-.tl-free { background: transparent; border: 1px dashed #3A3E45; color: var(--muted); cursor: default; }
+.tl-free { background: transparent; border: 1px dashed #3A3E45; color: var(--muted); cursor: pointer; }
+.tl-free:active { background: var(--surface); }
 .tl-closed { background: repeating-linear-gradient(135deg, #15171A 0 6px, #1C1E22 6px 12px); color: var(--faint); cursor: default; }
 .badge { padding: 3px 8px; border-radius: 8px; background: var(--bg); color: var(--accent); font-size: 11px; font-weight: 600; white-space: nowrap; }
 .fab { position: fixed; right: 20px; bottom: calc(92px + env(safe-area-inset-bottom)); width: 60px; height: 60px; border-radius: 30px; border: 0; background: var(--accent); color: var(--bg); display: flex; align-items: center; justify-content: center; box-shadow: 0 6px 20px rgba(0,0,0,0.5); cursor: pointer; }

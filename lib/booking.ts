@@ -46,18 +46,29 @@ export async function availability(service: Service, now = new Date()): Promise<
 
 type Result = { ok: true; token: string } | { ok: false; status: number; error: string; banned?: boolean };
 
-type ClientInput = { firstName: string; lastName: string; phone: string | null; email: string | null };
+type ClientInput = { firstName: string; lastName: string; phone: string | null; email: string | null; anonymous?: boolean };
+
+/** Nom affiché pour un RDV ajouté à la main sans nom. */
+export const NO_NAME = 'Sans nom';
 
 /** Retrouve le client (par téléphone) ou le crée. Met à jour son nom / mail s'ils ont changé. */
 async function upsertClient(c: ClientInput): Promise<Client> {
   if (c.phone) {
     const { data: existing } = await db().from('clients').select('*').eq('phone', c.phone).maybeSingle();
     if (existing) {
+      // RDV ajouté sans nom : on garde le nom déjà connu pour ce numéro.
+      const names = c.anonymous ? {} : { first_name: c.firstName, last_name: c.lastName };
       const { data } = await db().from('clients')
-        .update({ first_name: c.firstName, last_name: c.lastName, email: c.email ?? existing.email })
+        .update({ ...names, email: c.email ?? existing.email })
         .eq('id', existing.id).select().single();
       return data as Client;
     }
+  }
+  if (c.anonymous && !c.phone && !c.email) {
+    // RDV sans nom ni contact : une seule fiche « Sans nom » partagée, pour ne pas remplir la liste des clients.
+    const { data: shared } = await db().from('clients').select('*')
+      .eq('first_name', NO_NAME).is('phone', null).is('email', null).limit(1);
+    if (shared?.[0]) return shared[0] as Client;
   }
   const { data, error } = await db().from('clients')
     .insert({ first_name: c.firstName, last_name: c.lastName, phone: c.phone, email: c.email })
@@ -153,18 +164,20 @@ export async function bookOnline(client: Client, body: Record<string, unknown>):
 
 /** RDV ajouté à la main par toi dans l'admin (client au téléphone, etc.). */
 export async function bookByAdmin(body: Record<string, unknown>): Promise<Result> {
-  const firstName = cleanName(String(body.firstName ?? ''));
-  const lastName = cleanName(String(body.lastName ?? '')) ?? '-';
+  // Le nom est facultatif : sans nom, le RDV s'affiche « Sans nom ».
+  const givenFirst = cleanName(String(body.firstName ?? ''));
+  const anonymous = !givenFirst;
+  const firstName = givenFirst ?? NO_NAME;
+  const lastName = cleanName(String(body.lastName ?? '')) ?? '';
   const phone = body.phone ? normalizePhone(String(body.phone)) : null;
   const email = body.email ? normalizeEmail(String(body.email)) : null;
-  if (!firstName) return { ok: false, status: 400, error: 'Prénom obligatoire.' };
   if (body.phone && !phone) return { ok: false, status: 400, error: 'Numéro invalide.' };
   if (body.email && !email) return { ok: false, status: 400, error: 'Mail invalide.' };
   if (!isDate(body.date) || !isTime(body.time)) return { ok: false, status: 400, error: 'Date ou heure invalide.' };
   const service = await getService(body.serviceId);
   if (!service) return { ok: false, status: 400, error: 'Prestation introuvable.' };
 
-  const client = await upsertClient({ firstName, lastName, phone, email });
+  const client = await upsertClient({ firstName, lastName, phone, email, anonymous });
   const res = await insertAppointment({ client, service, start: parisToDate(body.date, body.time), byAdmin: true });
   if (!res.ok && res.status === 409) return { ...res, error: 'Ce créneau chevauche un autre RDV.' };
   return res;

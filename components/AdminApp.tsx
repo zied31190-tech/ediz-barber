@@ -59,6 +59,7 @@ export default function AdminApp({ calendarUrl, vapidKey }: { calendarUrl: strin
   const [selected, setSelected] = useState<AppointmentFull | null>(null);
   const [selectedBlock, setSelectedBlock] = useState<Block | null>(null);
   const [adding, setAdding] = useState(false);
+  const [addTime, setAddTime] = useState<string | null>(null); // heure pré-remplie quand on touche une case libre
   const [toast, setToast] = useState<string | null>(null);
 
   const refresh = useCallback(() => setReload((r) => r + 1), []);
@@ -120,7 +121,8 @@ export default function AdminApp({ calendarUrl, vapidKey }: { calendarUrl: strin
           )}
           {!agenda && <p className="muted">Chargement…</p>}
           {agenda && view === 'jour' && (
-            <DayView date={cursor} agenda={agenda} onAppt={setSelected} onBlock={setSelectedBlock} />
+            <DayView date={cursor} agenda={agenda} onAppt={setSelected} onBlock={setSelectedBlock}
+              onFree={(t) => { setAddTime(t); setAdding(true); }} />
           )}
           {agenda && view === 'semaine' && (
             <WeekView start={mondayOf(cursor)} agenda={agenda} onDay={(d) => { setCursor(d); setView('jour'); }} />
@@ -129,7 +131,7 @@ export default function AdminApp({ calendarUrl, vapidKey }: { calendarUrl: strin
             <MonthView cursor={cursor} agenda={agenda} onDay={(d) => { setCursor(d); setView('jour'); }} />
           )}
           {agenda && view === 'liste' && <ListView agenda={agenda} onAppt={setSelected} />}
-          <button className="fab" aria-label="Ajouter un RDV ou une pause" onClick={() => setAdding(true)}>
+          <button className="fab" aria-label="Ajouter un RDV ou une pause" onClick={() => { setAddTime(null); setAdding(true); }}>
             <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg>
           </button>
         </>
@@ -153,7 +155,7 @@ export default function AdminApp({ calendarUrl, vapidKey }: { calendarUrl: strin
         </Sheet>
       )}
       {adding && agenda && (
-        <AddSheet services={agenda.services} date={view === 'jour' ? cursor : today()} onClose={() => setAdding(false)} onDone={(m) => { setAdding(false); flash(m); refresh(); }} />
+        <AddSheet services={agenda.services} date={view === 'jour' ? cursor : today()} time={addTime} onClose={() => setAdding(false)} onDone={(m) => { setAdding(false); flash(m); refresh(); }} />
       )}
 
       {toast && (
@@ -185,8 +187,8 @@ type Row =
   | { kind: 'block'; start: Date; end: Date; block: Block }
   | { kind: 'free' | 'closed'; start: Date; end: Date };
 
-function DayView({ date, agenda, onAppt, onBlock }: {
-  date: string; agenda: Agenda; onAppt: (a: AppointmentFull) => void; onBlock: (b: Block) => void;
+function DayView({ date, agenda, onAppt, onBlock, onFree }: {
+  date: string; agenda: Agenda; onAppt: (a: AppointmentFull) => void; onBlock: (b: Block) => void; onFree: (time: string) => void;
 }) {
   const rows = useMemo(() => {
     const open = agenda.days.find((d) => d.day === date);
@@ -244,7 +246,12 @@ function DayView({ date, agenda, onAppt, onBlock }: {
               </span>
             </button>
           )}
-          {r.kind === 'free' && <div className="tl-box tl-free">Libre</div>}
+          {r.kind === 'free' && (
+            <button className="tl-box tl-free" onClick={() => onFree(parisHM(r.start))} aria-label={`Ajouter un RDV à ${parisHM(r.start)}`}>
+              <span>Libre</span>
+              <span aria-hidden="true" style={{ fontSize: 20, lineHeight: 1 }}>+</span>
+            </button>
+          )}
         </div>
       ))}
     </div>
@@ -394,9 +401,13 @@ function ApptSheet({ appt, onClose, onDone }: { appt: AppointmentFull; onClose: 
   );
 }
 
-function AddSheet({ services, date, onClose, onDone }: { services: Service[]; date: string; onClose: () => void; onDone: (m: string) => void }) {
+function AddSheet({ services, date, time, onClose, onDone }: {
+  services: Service[]; date: string; time: string | null; onClose: () => void; onDone: (m: string) => void;
+}) {
   const [mode, setMode] = useState<'rdv' | 'pause'>('rdv');
-  const [f, setF] = useState({ serviceId: services[0]?.id ?? 0, date, time: '14:00', end: '15:00', label: 'Pause', firstName: '', lastName: '', phone: '', email: '' });
+  // Fin de pause par défaut : 1 h après le début
+  const plusHour = (t: string) => `${String(Math.min(23, Number(t.slice(0, 2)) + 1)).padStart(2, '0')}:${t.slice(3, 5)}`;
+  const [f, setF] = useState({ serviceId: services[0]?.id ?? 0, date, time: time ?? '14:00', end: plusHour(time ?? '14:00'), label: 'Pause', firstName: '', lastName: '', phone: '', email: '' });
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const set = (k: keyof typeof f) => (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>) => setF({ ...f, [k]: e.target.value });
@@ -439,8 +450,8 @@ function AddSheet({ services, date, onClose, onDone }: { services: Service[]; da
               </select>
             </label>
             <div className="grid2">
-              <label className="field">Prénom<input className="input" required value={f.firstName} onChange={set('firstName')} /></label>
-              <label className="field">Nom<input className="input" value={f.lastName} onChange={set('lastName')} /></label>
+              <label className="field">Prénom (facultatif)<input className="input" value={f.firstName} onChange={set('firstName')} /></label>
+              <label className="field">Nom (facultatif)<input className="input" value={f.lastName} onChange={set('lastName')} /></label>
             </div>
             <label className="field">Téléphone (facultatif)<input className="input" type="tel" value={f.phone} onChange={set('phone')} /></label>
             <label className="field">Mail (facultatif, pour les rappels)<input className="input" type="email" value={f.email} onChange={set('email')} /></label>
