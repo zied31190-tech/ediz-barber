@@ -43,9 +43,6 @@ async function deliver(m: Outgoing): Promise<void> {
     .sendMail({ from: `"${SALON.name}" <${process.env.GMAIL_USER}>`, replyTo, ...m });
 }
 
-// Avec Gmail les mails tombent souvent en spam : on demande au client de les signaler « non-spam ».
-// Avec Resend + domaine vérifié, ce message n'a plus lieu d'être.
-const spamTip = () => !useResend();
 
 export type MailAppt = {
   firstName: string;
@@ -97,9 +94,6 @@ function html(kind: Kind, a: MailAppt): string {
   let actions = '';
   if (kind === 'confirmation') {
     actions =
-      (spamTip()
-        ? `<p style="font-size:14px;line-height:1.5;margin:16px 0 0;padding:12px;border-radius:10px;background:#FFF4D6">Ce mail était dans tes <strong>spams</strong> ? Appuie sur <strong>« Signaler comme non-spam »</strong> pour bien recevoir tes rappels.</p>`
-        : '') +
       btn(rdvUrl, 'Voir mon RDV') +
       btn(SALON.instagramUrl, `Une question ? @${SALON.instagram}`, false);
   } else if (kind === 'cancelled') {
@@ -144,7 +138,6 @@ function text(kind: Kind, a: MailAppt): string {
     SALON.city,
   ];
   if (kind !== 'cancelled') lines.push('', 'À retenir :', ...RULES.map((r) => `- ${r}`));
-  if (kind === 'confirmation' && spamTip()) lines.push('', 'Ce mail était dans tes spams ? Signale-le comme non-spam pour bien recevoir tes rappels.');
   if (kind === 'confirmation') lines.push('', `Voir mon RDV : ${SITE_URL}/rdv/${a.cancelToken}`);
   lines.push('', `Une question ? Instagram @${SALON.instagram}`, '', SALON.name);
   return lines.join('\n');

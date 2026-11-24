@@ -57,13 +57,6 @@ export default function RappelsPage() {
         </p>
       </section>
 
-      <section className="card stack" style={{ gap: 8, borderColor: '#B8860B', background: '#2A2414' }}>
-        <strong style={{ color: '#FFD166' }}>Et les mails ?</strong>
-        <p className="small" style={{ margin: 0, lineHeight: 1.5, color: '#F1E3BF' }}>
-          Tu reçois aussi tes rappels par mail. S’ils arrivent dans tes <strong>spams</strong>, appuie sur <strong>« Signaler comme non-spam »</strong>.
-        </p>
-      </section>
-
       <div className="stack" style={{ marginTop: 'auto', gap: 10 }}>
         <a className="btn btn-primary" href="/">Réserver un RDV</a>
         <a href={SALON.instagramUrl} className="btn" style={{ minHeight: 44, fontSize: 14, fontWeight: 500 }}>Une question ? @{SALON.instagram}</a>
