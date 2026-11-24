@@ -27,6 +27,8 @@ const cap = (s: string) => s[0].toUpperCase() + s.slice(1);
 /** RDV ajouté à la main sans nom ni contact (affiché « Pause ») : il bloque le créneau mais ne compte ni comme RDV ni dans l'argent. */
 const isPause = (a: AppointmentFull) =>
   ['Pause', 'Sans nom'].includes(a.clients.first_name) && !a.clients.phone && !a.clients.email;
+/** Couleur d'un RDV dans le planning : blanc = RDV, bleu clair = « Pause », rouge = lapin. */
+const apptClass = (a: AppointmentFull) => (a.status === 'no_show' ? 'tl-noshow' : isPause(a) ? 'tl-pauserdv' : 'tl-rdv');
 const toMin = (t: string) => Number(t.slice(0, 2)) * 60 + Number(t.slice(3, 5));
 /** Écart en jours entre deux dates "AAAA-MM-JJ". */
 const dayDiff = (from: string, to: string) => Math.round((Date.parse(to + 'T00:00:00Z') - Date.parse(from + 'T00:00:00Z')) / 86_400_000);
@@ -291,7 +293,7 @@ function DayView({ date, agenda, onAppt, onBlock, onFree }: {
         <div className="tl-row" key={i}>
           <span className="tl-time">{parisHM(r.start)}</span>
           {r.kind === 'appt' && (
-            <button className={`tl-box ${r.appt.status === 'no_show' ? 'tl-noshow' : 'tl-rdv'}`} onClick={() => onAppt(r.appt)}>
+            <button className={`tl-box ${apptClass(r.appt)}`} onClick={() => onAppt(r.appt)}>
               <span className="stack" style={{ gap: 2 }}>
                 <span style={{ fontSize: 12, opacity: 0.8 }}>{parisHM(r.start)} – {parisHM(r.end)}{r.appt.status === 'no_show' ? ' · lapin' : ''}</span>
                 <span style={{ fontWeight: 600 }}>{r.appt.clients.first_name} {r.appt.clients.last_name} · {r.appt.services.name}</span>
@@ -392,7 +394,7 @@ function ThreeDayView({ dates, agenda, onAppt, onBlock, onFree, onDay }: {
               const pos: React.CSSProperties = { position: 'absolute', left: 0, right: 0, top: top(r.start), height: len(r.start, r.end), minHeight: 0, padding: '4px 6px', fontSize: 12, borderRadius: 8, alignItems: 'flex-start', overflow: 'hidden' };
               if (r.kind === 'appt') {
                 return (
-                  <button key={i} className={`tl-box ${r.appt.status === 'no_show' ? 'tl-noshow' : 'tl-rdv'}`} style={pos} onClick={() => onAppt(r.appt)}
+                  <button key={i} className={`tl-box ${apptClass(r.appt)}`} style={pos} onClick={() => onAppt(r.appt)}
                     aria-label={`${parisHM(r.start)} ${r.appt.clients.first_name} ${r.appt.clients.last_name}`}>
                     <span className="stack" style={{ gap: 0, minWidth: 0 }}>
                       <span style={{ opacity: 0.75 }}>{parisHM(r.start)}</span>
@@ -440,7 +442,7 @@ function WeekView({ start, agenda, onDay }: { start: string; agenda: Agenda; onD
               {!open && <><br /><span style={{ fontSize: 10 }}>fermé</span></>}
             </button>
             {items.map((a) => (
-              <button key={a.id} className="week-item" style={{ border: 0, textAlign: 'left', cursor: 'pointer' }} onClick={() => onDay(d)}>
+              <button key={a.id} className="week-item" style={{ border: 0, textAlign: 'left', cursor: 'pointer', ...(isPause(a) ? { background: '#A8D8F5', color: '#0E0F11' } : {}) }} onClick={() => onDay(d)}>
                 {parisHM(new Date(a.starts_at))} {a.clients.first_name}
               </button>
             ))}
@@ -500,7 +502,7 @@ function ListView({ agenda, onAppt }: { agenda: Agenda; onAppt: (a: AppointmentF
       {upcoming.map((a) => {
         const sd = shortDay(parisDay(new Date(a.starts_at)));
         return (
-          <button key={a.id} className={`tl-box ${a.status === 'no_show' ? 'tl-noshow' : 'tl-rdv'}`} onClick={() => onAppt(a)}>
+          <button key={a.id} className={`tl-box ${apptClass(a)}`} onClick={() => onAppt(a)}>
             <span className="stack" style={{ gap: 2 }}>
               <span style={{ fontWeight: 600 }}>{cap(sd.dow)} {sd.num} à {parisHM(new Date(a.starts_at))} · {a.clients.first_name} {a.clients.last_name}</span>
               <span style={{ fontSize: 12, opacity: 0.75 }}>{a.services.name} · réservé {ago(a.created_at)}{a.created_by_admin ? ' (par toi)' : ''}</span>

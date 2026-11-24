@@ -75,6 +75,7 @@ label.field { display: flex; flex-direction: column; gap: 6px; font-size: 13px; 
 .tl-rdv { background: var(--text); color: var(--bg); }
 .tl-noshow { background: #3A2422; color: #FFD2CC; }
 .tl-pause { background: var(--border); color: #D5D8DD; }
+.tl-pauserdv { background: #A8D8F5; color: #0E0F11; } /* RDV sans nom = « Pause » */
 .tl-free { background: transparent; border: 1px dashed #3A3E45; color: var(--muted); cursor: pointer; }
 .tl-free:active { background: var(--surface); }
 .tl-closed { background: repeating-linear-gradient(135deg, #15171A 0 6px, #1C1E22 6px 12px); color: var(--faint); cursor: default; }
