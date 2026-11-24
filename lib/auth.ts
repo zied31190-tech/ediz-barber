@@ -3,10 +3,12 @@ import { createHmac, createHash, timingSafeEqual } from 'node:crypto';
 import { cookies } from 'next/headers';
 
 // Connexion admin : un seul mot de passe (ADMIN_PASSWORD).
-// Une fois connecté, on pose un cookie signé (HMAC) valable 60 jours.
+// Une fois connecté, on pose un cookie signé (HMAC) valable 400 jours (le maximum des navigateurs),
+// renouvelé à chaque utilisation de l'admin : tant que tu t'en sers, tu ne retapes jamais le mot de passe.
 // Sans le secret ADMIN_SESSION_SECRET, impossible de fabriquer un faux cookie.
 const COOKIE = 'eb_admin';
-const DURATION_S = 60 * 24 * 60 * 60;
+const DURATION_S = 400 * 24 * 60 * 60;
+const RENEW_AFTER_S = 24 * 60 * 60; // on renouvelle au plus une fois par jour
 
 function secret(): string {
   const s = process.env.ADMIN_SESSION_SECRET;
@@ -45,6 +47,15 @@ export async function createSession(): Promise<void> {
 
 export async function destroySession(): Promise<void> {
   (await cookies()).delete(COOKIE);
+}
+
+/** Repousse l'expiration du cookie admin (appelé par les routes admin, où l'on peut écrire un cookie). */
+export async function renewSessionIfOld(): Promise<void> {
+  const value = (await cookies()).get(COOKIE)?.value;
+  const exp = Number(value?.split('.')[0]);
+  if (!exp) return;
+  const issuedAt = exp - DURATION_S;
+  if (Date.now() / 1000 - issuedAt > RENEW_AFTER_S) await createSession();
 }
 
 export async function isAdmin(): Promise<boolean> {
