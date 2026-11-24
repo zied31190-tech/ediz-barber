@@ -9,7 +9,7 @@ import { BackIcon } from './Logo';
 import AccountLogin from './AccountLogin';
 
 type Day = { date: string; slots: string[] };
-type Me = { client: { firstName: string; lastName: string; phone: string | null; email: string | null } | null; pending?: string | null };
+type Me = { client: { firstName: string; lastName: string; phone: string | null; email: string | null } | null };
 
 // Parcours de réservation : 1) jour + créneau  2) connexion (si besoin) + règles  -> page de confirmation
 export default function BookingFlow({ service }: { service: Service }) {
@@ -161,7 +161,7 @@ export default function BookingFlow({ service }: { service: Service }) {
     <main className="page">
       {header}
       {me === null && <p className="muted">Chargement…</p>}
-      {me && !me.client && <AccountLogin startAtProfile={!!me.pending} onDone={loadMe} />}
+      {me && !me.client && <AccountLogin onDone={loadMe} />}
       {me?.client && (
         <form onSubmit={submit} className="stack" style={{ gap: 14, flex: 1 }}>
           <div className="card stack" style={{ gap: 4 }}>

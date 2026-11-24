@@ -9,7 +9,6 @@ import { frenchDate, parisDay, parisHM } from '@/lib/time';
 type Appt = { starts_at: string; ends_at: string; cancel_token: string; services: { name: string; price_eur: number } | null };
 type Me = {
   client: { firstName: string; lastName: string; phone: string | null; email: string | null } | null;
-  pending?: string | null;
   upcoming?: Appt[];
 };
 
@@ -35,7 +34,7 @@ export default function AccountPage() {
       </div>
 
       {me === null && <p className="muted">Chargement…</p>}
-      {me && !me.client && <AccountLogin startAtProfile={!!me.pending} onDone={load} />}
+      {me && !me.client && <AccountLogin onDone={load} />}
 
       {me?.client && (
         <>

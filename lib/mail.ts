@@ -162,39 +162,3 @@ export async function sendMail(kind: Kind, a: MailAppt): Promise<void> {
     text: text(kind, a), // version texte : les filtres anti-spam se méfient des mails sans texte brut
   });
 }
-
-/** Mail avec le code de connexion. */
-export async function sendLoginCode(email: string, code: string, ttlMin: number): Promise<void> {
-  if (!mailConfigured()) {
-    throw new Error('Envoi de mail non configuré (RESEND_API_KEY + MAIL_FROM, ou GMAIL_USER + GMAIL_APP_PASSWORD)');
-  }
-  const html = `<!doctype html><html lang="fr"><body style="margin:0;background:#E9EBEE;font-family:Arial,Helvetica,sans-serif;color:#0E0F11">
-  <div style="max-width:560px;margin:0 auto;padding:24px">
-    <div style="background:#FFFFFF;border-radius:16px;overflow:hidden">
-      <div style="background:#0E0F11;padding:20px 24px;color:#FFFFFF;font-weight:bold;letter-spacing:3px">EDIZ BARBER</div>
-      <div style="padding:24px">
-        <h1 style="font-size:22px;margin:0 0 8px">Ton code de connexion</h1>
-        <p style="margin:0 0 16px;color:#5C626B">Tape ce code sur le site pour te connecter. Il est valable ${ttlMin} minutes.</p>
-        <div style="background:#F4F5F7;border-radius:12px;padding:18px;text-align:center;font-size:34px;font-weight:bold;letter-spacing:10px">${code}</div>
-        ${spamTip() ? `<p style="font-size:14px;line-height:1.5;margin:16px 0 0;padding:12px;border-radius:10px;background:#FFF4D6">
-          Ce mail était dans tes <strong>spams</strong> ? Appuie sur <strong>« Signaler comme non-spam »</strong>
-          (ou « Ce n'est pas un spam ») : sinon tu ne recevras pas tes confirmations et tes rappels de RDV.
-        </p>` : ''}
-        <p style="font-size:12px;color:#5C626B;margin-top:20px">Tu n'as pas demandé ce code ? Ignore ce mail, personne ne pourra se connecter sans lui.</p>
-      </div>
-    </div>
-  </div></body></html>`;
-  const text = [
-    'Ton code de connexion Ediz Barber :',
-    '',
-    code,
-    '',
-    `Valable ${ttlMin} minutes.`,
-    ...(spamTip()
-      ? ['', 'Ce mail était dans tes spams ? Signale-le comme non-spam, sinon tu ne recevras pas tes confirmations et tes rappels de RDV.']
-      : []),
-    '',
-    "Tu n'as pas demandé ce code ? Ignore ce mail.",
-  ].join('\n');
-  await deliver({ to: email, subject: `${code} : ton code de connexion ${SALON.name}`, html, text });
-}

@@ -1,12 +1,12 @@
 import { NextResponse } from 'next/server';
 import { db } from '@/lib/supabase';
-import { currentClient, pendingEmail } from '@/lib/client-auth';
+import { currentClient } from '@/lib/client-auth';
 
 // Qui est connecté ? + ses prochains RDV.
 export async function GET() {
   const client = await currentClient();
   if (!client) {
-    return NextResponse.json({ client: null, pending: (await pendingEmail()) ?? null }, { headers: { 'Cache-Control': 'no-store' } });
+    return NextResponse.json({ client: null }, { headers: { 'Cache-Control': 'no-store' } });
   }
   const { data: appts } = await db().from('appointments')
     .select('starts_at, ends_at, cancel_token, services(name, price_eur)')
