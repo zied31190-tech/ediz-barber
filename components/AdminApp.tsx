@@ -62,8 +62,8 @@ async function api(url: string, method = 'GET', body?: unknown) {
 function rangeFor(view: View, cursor: string): [string, string] {
   if (view === 'jour') return [cursor, cursor];
   if (view === '3jours') return [cursor, addDays(cursor, 2)];
-  // Travail : on charge large (±31 j) pour trouver les 3 prochains jours travaillés en sautant les jours fermés.
-  if (view === 'travail') return [addDays(cursor, -31), addDays(cursor, 31)];
+  // Travail : tous les jours à venir où il y a des clients (sur 3 mois), les jours passés ne sont pas affichés.
+  if (view === 'travail') return [today(), addDays(today(), 92)];
   if (view === 'semaine') { const m = mondayOf(cursor); return [m, addDays(m, 6)]; }
   if (view === 'mois') {
     const first = cursor.slice(0, 8) + '01';
@@ -101,28 +101,19 @@ export default function AdminApp({ calendarUrl, vapidKey }: { calendarUrl: strin
     return () => document.removeEventListener('visibilitychange', onVis);
   }, [refresh]);
 
-  // Jours travaillés = journées ouvertes dans « Horaires », ou jours avec un RDV / une pause.
-  const workDays = useMemo(() => {
+  // Travail = chaque jour à venir (aujourd'hui compris) où il y a au moins un RDV.
+  const clientDays = useMemo(() => {
     if (!agenda) return [];
-    const set = new Set<string>(agenda.days.map((d) => d.day));
-    for (const a of agenda.appointments) set.add(parisDay(new Date(a.starts_at)));
-    for (const b of agenda.blocks) set.add(parisDay(new Date(b.starts_at)));
+    const t = today();
+    const set = new Set<string>();
+    for (const a of agenda.appointments) { const d = parisDay(new Date(a.starts_at)); if (d >= t) set.add(d); }
     return [...set].sort();
   }, [agenda]);
-  const shownDays = view === 'travail'
-    ? workDays.filter((d) => d >= cursor).slice(0, 3)
-    : [cursor, addDays(cursor, 1), addDays(cursor, 2)];
+  const shownDays = view === 'travail' ? clientDays : [cursor, addDays(cursor, 1), addDays(cursor, 2)];
 
   const move = (dir: number) => {
     if (view === 'jour') setCursor(addDays(cursor, dir));
     else if (view === '3jours') setCursor(addDays(cursor, 3 * dir));
-    else if (view === 'travail') {
-      if (dir > 0) setCursor(shownDays.length ? addDays(shownDays[shownDays.length - 1], 1) : addDays(cursor, 3));
-      else {
-        const before = workDays.filter((d) => d < cursor);
-        setCursor(before.length ? before[Math.max(0, before.length - 3)] : addDays(cursor, -3));
-      }
-    }
     else if (view === 'semaine') setCursor(addDays(cursor, 7 * dir));
     else if (view === 'mois') {
       const [y, m] = cursor.split('-').map(Number);
@@ -133,6 +124,7 @@ export default function AdminApp({ calendarUrl, vapidKey }: { calendarUrl: strin
 
   const title = (() => {
     if (view === 'jour') return cap(frenchDate(cursor));
+    if (view === 'travail') return 'Mes prochains clients';
     if (isCols(view)) {
       if (!shownDays.length) return 'Prochains jours';
       const first = shownDays[0], last = shownDays[shownDays.length - 1];
@@ -144,6 +136,29 @@ export default function AdminApp({ calendarUrl, vapidKey }: { calendarUrl: strin
     if (view === 'mois') return cap(frenchDate(cursor.slice(0, 8) + '01').split(' ').slice(2).join(' ')) + ' ' + cursor.slice(0, 4);
     return 'Prochains RDV';
   })();
+
+  // Sélection de plusieurs RDV (pour les annuler d'un coup)
+  const [selecting, setSelecting] = useState(false);
+  const [sel, setSel] = useState<Set<number>>(new Set());
+  const [bulkBusy, setBulkBusy] = useState(false);
+  const stopSelecting = () => { setSelecting(false); setSel(new Set()); };
+  const onAppt = (a: AppointmentFull) => {
+    if (!selecting) { setSelected(a); return; }
+    setSel((prev) => { const next = new Set(prev); if (next.has(a.id)) next.delete(a.id); else next.add(a.id); return next; });
+  };
+  async function cancelSelected() {
+    if (!confirm(`Annuler ${sel.size} RDV ? Les créneaux seront libérés.`)) return;
+    setBulkBusy(true);
+    let ok = 0;
+    for (const id of sel) {
+      try { await api('/api/admin/appointments', 'PATCH', { id, action: 'cancel' }); ok++; } catch { /* on continue avec les autres */ }
+    }
+    setBulkBusy(false);
+    stopSelecting();
+    flash(ok === 1 ? '1 RDV annulé' : `${ok} RDV annulés`);
+    refresh();
+  }
+  const canSelect = view === 'jour' || isCols(view) || view === 'liste';
 
   const booked = (agenda?.appointments || []).filter((a) => a.status === 'booked' && !isPause(a)
     && (!isCols(view) || shownDays.includes(parisDay(new Date(a.starts_at)))));
@@ -164,23 +179,31 @@ export default function AdminApp({ calendarUrl, vapidKey }: { calendarUrl: strin
               </button>
             ))}
           </div>
-          {view !== 'liste' && (
+          {view !== 'liste' && view !== 'travail' && (
             <div className="row between">
               <button className="btn btn-ghost btn-sm" onClick={() => move(-1)} aria-label="Précédent">‹</button>
               <button className="btn btn-ghost btn-sm" onClick={() => setCursor(today())}
                 aria-label="Revenir à aujourd’hui">
-                {view === 'jour' ? relativeDay(cursor) : isCols(view) ? relativeDay(shownDays[0] ?? cursor) : 'Aujourd’hui'}
+                {view === 'jour' || view === '3jours' ? relativeDay(cursor) : 'Aujourd’hui'}
               </button>
               <button className="btn btn-ghost btn-sm" onClick={() => move(1)} aria-label="Suivant">›</button>
             </div>
           )}
+          {canSelect && (
+            <div className="row between" style={{ minHeight: 36 }}>
+              <span className="muted small">{selecting ? 'Touche les RDV à sélectionner' : ''}</span>
+              <button className="btn btn-ghost btn-sm" onClick={() => (selecting ? stopSelecting() : setSelecting(true))}>
+                {selecting ? 'Terminé' : 'Sélectionner'}
+              </button>
+            </div>
+          )}
           {!agenda && <p className="muted">Chargement…</p>}
           {agenda && view === 'jour' && (
-            <DayView date={cursor} agenda={agenda} onAppt={setSelected} onBlock={setSelectedBlock}
+            <DayView date={cursor} agenda={agenda} sel={selecting ? sel : undefined} onAppt={onAppt} onBlock={setSelectedBlock}
               onFree={(t) => { setAddAt({ date: cursor, time: t }); setAdding(true); }} />
           )}
           {agenda && isCols(view) && (
-            <ThreeDayView dates={shownDays} agenda={agenda} onAppt={setSelected} onBlock={setSelectedBlock}
+            <ThreeDayView dates={shownDays} agenda={agenda} sel={selecting ? sel : undefined} onAppt={onAppt} onBlock={setSelectedBlock}
               onFree={(d, t) => { setAddAt({ date: d, time: t }); setAdding(true); }}
               onDay={(d) => { setCursor(d); setView('jour'); }} />
           )}
@@ -190,10 +213,18 @@ export default function AdminApp({ calendarUrl, vapidKey }: { calendarUrl: strin
           {agenda && view === 'mois' && (
             <MonthView cursor={cursor} agenda={agenda} onDay={(d) => { setCursor(d); setView('jour'); }} />
           )}
-          {agenda && view === 'liste' && <ListView agenda={agenda} onAppt={setSelected} />}
-          <button className="fab" aria-label="Ajouter un RDV ou une pause" onClick={() => { setAddAt(null); setAdding(true); }}>
+          {agenda && view === 'liste' && <ListView agenda={agenda} sel={selecting ? sel : undefined} onAppt={onAppt} />}
+          {selecting && (
+            <div className="select-bar">
+              <span style={{ fontWeight: 600 }}>{sel.size} sélectionné{sel.size > 1 ? 's' : ''}</span>
+              <button className="btn btn-danger btn-sm" disabled={!sel.size || bulkBusy} onClick={cancelSelected}>
+                {bulkBusy ? 'Annulation…' : 'Annuler ces RDV'}
+              </button>
+            </div>
+          )}
+          {!selecting && <button className="fab" aria-label="Ajouter un RDV ou une pause" onClick={() => { setAddAt(null); setAdding(true); }}>
             <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg>
-          </button>
+          </button>}
         </>
       )}
 
@@ -279,8 +310,8 @@ function dayRows(date: string, agenda: Agenda): { open: OpenDay | null; rows: Ro
   return { open, rows: out };
 }
 
-function DayView({ date, agenda, onAppt, onBlock, onFree }: {
-  date: string; agenda: Agenda; onAppt: (a: AppointmentFull) => void; onBlock: (b: Block) => void; onFree: (time: string) => void;
+function DayView({ date, agenda, sel, onAppt, onBlock, onFree }: {
+  date: string; agenda: Agenda; sel?: Set<number>; onAppt: (a: AppointmentFull) => void; onBlock: (b: Block) => void; onFree: (time: string) => void;
 }) {
   const rows = useMemo(() => dayRows(date, agenda), [agenda, date]);
 
@@ -293,7 +324,7 @@ function DayView({ date, agenda, onAppt, onBlock, onFree }: {
         <div className="tl-row" key={i}>
           <span className="tl-time">{parisHM(r.start)}</span>
           {r.kind === 'appt' && (
-            <button className={`tl-box ${apptClass(r.appt)}`} onClick={() => onAppt(r.appt)}>
+            <button className={`tl-box ${apptClass(r.appt)} ${sel?.has(r.appt.id) ? 'tl-selected' : ''}`} onClick={() => onAppt(r.appt)}>
               <span className="stack" style={{ gap: 2 }}>
                 <span style={{ fontSize: 12, opacity: 0.8 }}>{parisHM(r.start)} – {parisHM(r.end)}{r.appt.status === 'no_show' ? ' · lapin' : ''}</span>
                 <span style={{ fontWeight: 600 }}>{r.appt.clients.first_name} {r.appt.clients.last_name} · {r.appt.services.name}</span>
@@ -325,8 +356,8 @@ function DayView({ date, agenda, onAppt, onBlock, onFree }: {
 const PX_PER_MIN = 1.6; // 30 min = 48 px
 
 /** Vue 3 jours : trois colonnes alignées sur la même échelle d'heures. Touche une case libre pour ajouter un RDV. */
-function ThreeDayView({ dates, agenda, onAppt, onBlock, onFree, onDay }: {
-  dates: string[]; agenda: Agenda; onAppt: (a: AppointmentFull) => void; onBlock: (b: Block) => void;
+function ThreeDayView({ dates, agenda, sel, onAppt, onBlock, onFree, onDay }: {
+  dates: string[]; agenda: Agenda; sel?: Set<number>; onAppt: (a: AppointmentFull) => void; onBlock: (b: Block) => void;
   onFree: (date: string, time: string) => void; onDay: (date: string) => void;
 }) {
   // Seulement les jours travaillés (les jours fermés sont sautés)
@@ -343,30 +374,13 @@ function ThreeDayView({ dates, agenda, onAppt, onBlock, onFree, onDay }: {
     return { lo: Math.floor(lo / 60) * 60, hi: Math.ceil(hi / 60) * 60 };
   }, [days]);
 
-  const header = (
-    <div style={{ display: 'grid', gridTemplateColumns: `40px repeat(${Math.max(1, days.length)}, minmax(0, 1fr))`, gap: 6 }}>
-      <span />
-      {days.map((d) => {
-        const sd = shortDay(d.date);
-        const isToday = d.date === today();
-        return (
-          <button key={d.date} className="week-head" onClick={() => onDay(d.date)}
-            style={isToday ? { background: 'var(--text)', color: 'var(--bg)' } : undefined}>
-            {sd.dow} {sd.num}
-          </button>
-        );
-      })}
-    </div>
-  );
+  // Plus de 3 jours (vue Travail) : on en voit 3 à l'écran, on fait glisser vers la gauche pour les suivants.
+  const scroll = days.length > 3;
+  const template = scroll ? `repeat(${days.length}, calc((100% - 12px) / 3))` : `repeat(${Math.max(1, days.length)}, minmax(0, 1fr))`;
+  const HEAD_H = 36;
 
-  if (!bounds) {
-    return (
-      <div className="stack" style={{ gap: 10 }}>
-        {header}
-        <div className="tl-box tl-closed">Aucun jour de travail ici · ouvre des journées dans « Horaires »</div>
-      </div>
-    );
-  }
+  if (days.length === 0) return <p className="muted">Aucun client à venir.</p>;
+  if (!bounds) return <div className="tl-box tl-closed">Aucun jour de travail ici · ouvre des journées dans « Horaires »</div>;
 
   const height = (bounds.hi - bounds.lo) * PX_PER_MIN;
   const top = (d: Date) => (toMin(parisHM(d)) - bounds.lo) * PX_PER_MIN;
@@ -375,53 +389,66 @@ function ThreeDayView({ dates, agenda, onAppt, onBlock, onFree, onDay }: {
   for (let m = bounds.lo; m < bounds.hi; m += 60) hours.push(m);
 
   return (
-    <div className="stack" style={{ gap: 10 }}>
-      {header}
-      <div style={{ display: 'grid', gridTemplateColumns: `40px repeat(${Math.max(1, days.length)}, minmax(0, 1fr))`, gap: 6 }}>
-        <div style={{ position: 'relative', height }}>
-          {hours.map((m) => (
-            <span key={m} className="tl-time" style={{ position: 'absolute', top: (m - bounds.lo) * PX_PER_MIN, padding: 0 }}>
-              {String(m / 60).padStart(2, '0')}:00
-            </span>
-          ))}
-        </div>
-        {days.map((d) => (
-          <div key={d.date} style={{ position: 'relative', height }}>
-            {!d.open && d.rows.length === 0 && (
-              <div className="tl-box tl-closed" style={{ position: 'absolute', inset: 0, alignItems: 'flex-start', fontSize: 12 }}>Fermé</div>
-            )}
-            {d.rows.map((r, i) => {
-              const pos: React.CSSProperties = { position: 'absolute', left: 0, right: 0, top: top(r.start), height: len(r.start, r.end), minHeight: 0, padding: '4px 6px', fontSize: 12, borderRadius: 8, alignItems: 'flex-start', overflow: 'hidden' };
-              if (r.kind === 'appt') {
-                return (
-                  <button key={i} className={`tl-box ${apptClass(r.appt)}`} style={pos} onClick={() => onAppt(r.appt)}
-                    aria-label={`${parisHM(r.start)} ${r.appt.clients.first_name} ${r.appt.clients.last_name}`}>
-                    <span className="stack" style={{ gap: 0, minWidth: 0 }}>
-                      <span style={{ opacity: 0.75 }}>{parisHM(r.start)}</span>
-                      <span style={{ fontWeight: 600, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{r.appt.clients.first_name}</span>
-                    </span>
-                  </button>
-                );
-              }
-              if (r.kind === 'block') {
-                return (
-                  <button key={i} className="tl-box tl-pause" style={pos} onClick={() => onBlock(r.block)}>
-                    <span style={{ whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{r.block.label}</span>
-                  </button>
-                );
-              }
-              if (r.kind === 'free') {
-                return (
-                  <button key={i} className="tl-box tl-free" style={{ ...pos, justifyContent: 'center', alignItems: 'center' }}
-                    onClick={() => onFree(d.date, parisHM(r.start))} aria-label={`Ajouter un RDV le ${d.date} à ${parisHM(r.start)}`}>
-                    <span aria-hidden="true" style={{ fontSize: 16 }}>+</span>
-                  </button>
-                );
-              }
-              return null;
-            })}
-          </div>
+    <div style={{ display: 'grid', gridTemplateColumns: '40px minmax(0, 1fr)', gap: 6 }}>
+      <div style={{ position: 'relative', height: height + HEAD_H + 10 }}>
+        {hours.map((m) => (
+          <span key={m} className="tl-time" style={{ position: 'absolute', top: HEAD_H + 10 + (m - bounds.lo) * PX_PER_MIN, padding: 0 }}>
+            {String(m / 60).padStart(2, '0')}:00
+          </span>
         ))}
+      </div>
+      <div style={{ overflowX: scroll ? 'auto' : 'visible', scrollSnapType: scroll ? 'x mandatory' : undefined, scrollbarWidth: 'none' }}>
+        <div style={{ display: 'grid', gridTemplateColumns: template, gap: 6, height: HEAD_H, marginBottom: 10 }}>
+          {days.map((d) => {
+            const sd = shortDay(d.date);
+            const isToday = d.date === today();
+            return (
+              <button key={d.date} className="week-head" onClick={() => onDay(d.date)}
+                style={{ scrollSnapAlign: 'start', ...(isToday ? { background: 'var(--text)', color: 'var(--bg)' } : {}) }}>
+                {sd.dow} {sd.num}
+              </button>
+            );
+          })}
+        </div>
+        <div style={{ display: 'grid', gridTemplateColumns: template, gap: 6 }}>
+            {days.map((d) => (
+              <div key={d.date} style={{ position: 'relative', height }}>
+                {!d.open && d.rows.length === 0 && (
+                  <div className="tl-box tl-closed" style={{ position: 'absolute', inset: 0, alignItems: 'flex-start', fontSize: 12 }}>Fermé</div>
+                )}
+                {d.rows.map((r, i) => {
+                  const pos: React.CSSProperties = { position: 'absolute', left: 0, right: 0, top: top(r.start), height: len(r.start, r.end), minHeight: 0, padding: '4px 6px', fontSize: 12, borderRadius: 8, alignItems: 'flex-start', overflow: 'hidden' };
+                  if (r.kind === 'appt') {
+                    return (
+                      <button key={i} className={`tl-box ${apptClass(r.appt)} ${sel?.has(r.appt.id) ? 'tl-selected' : ''}`} style={pos} onClick={() => onAppt(r.appt)}
+                        aria-label={`${parisHM(r.start)} ${r.appt.clients.first_name} ${r.appt.clients.last_name}`}>
+                        <span className="stack" style={{ gap: 0, minWidth: 0 }}>
+                          <span style={{ opacity: 0.75 }}>{parisHM(r.start)}</span>
+                          <span style={{ fontWeight: 600, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{r.appt.clients.first_name}</span>
+                        </span>
+                      </button>
+                    );
+                  }
+                  if (r.kind === 'block') {
+                    return (
+                      <button key={i} className="tl-box tl-pause" style={pos} onClick={() => onBlock(r.block)}>
+                        <span style={{ whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{r.block.label}</span>
+                      </button>
+                    );
+                  }
+                  if (r.kind === 'free') {
+                    return (
+                      <button key={i} className="tl-box tl-free" style={{ ...pos, justifyContent: 'center', alignItems: 'center' }}
+                        onClick={() => onFree(d.date, parisHM(r.start))} aria-label={`Ajouter un RDV le ${d.date} à ${parisHM(r.start)}`}>
+                        <span aria-hidden="true" style={{ fontSize: 16 }}>+</span>
+                      </button>
+                    );
+                  }
+                  return null;
+                })}
+              </div>
+            ))}
+        </div>
       </div>
     </div>
   );
@@ -492,7 +519,7 @@ function ago(iso: string): string {
 }
 
 /** Liste des RDV à venir, les dernières réservations en haut (les « Pause » n'y sont pas). */
-function ListView({ agenda, onAppt }: { agenda: Agenda; onAppt: (a: AppointmentFull) => void }) {
+function ListView({ agenda, sel, onAppt }: { agenda: Agenda; sel?: Set<number>; onAppt: (a: AppointmentFull) => void }) {
   const upcoming = agenda.appointments
     .filter((a) => new Date(a.ends_at) > new Date() && !isPause(a))
     .sort((a, b) => b.created_at.localeCompare(a.created_at));
@@ -502,7 +529,7 @@ function ListView({ agenda, onAppt }: { agenda: Agenda; onAppt: (a: AppointmentF
       {upcoming.map((a) => {
         const sd = shortDay(parisDay(new Date(a.starts_at)));
         return (
-          <button key={a.id} className={`tl-box ${apptClass(a)}`} onClick={() => onAppt(a)}>
+          <button key={a.id} className={`tl-box ${apptClass(a)} ${sel?.has(a.id) ? 'tl-selected' : ''}`} onClick={() => onAppt(a)}>
             <span className="stack" style={{ gap: 2 }}>
               <span style={{ fontWeight: 600 }}>{cap(sd.dow)} {sd.num} à {parisHM(new Date(a.starts_at))} · {a.clients.first_name} {a.clients.last_name}</span>
               <span style={{ fontSize: 12, opacity: 0.75 }}>{a.services.name} · réservé {ago(a.created_at)}{a.created_by_admin ? ' (par toi)' : ''}</span>
