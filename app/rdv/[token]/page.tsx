@@ -44,6 +44,16 @@ export default async function RdvPage({
         {!cancelled && nouveau && <p className="muted" style={{ margin: 0 }}>Un mail de confirmation t’a été envoyé.</p>}
       </div>
 
+      {!cancelled && nouveau && (
+        <div className="card stack" role="note" style={{ alignSelf: 'stretch', gap: 6, borderColor: '#B8860B', background: '#2A2414' }}>
+          <strong style={{ color: '#FFD166' }}>Va voir tes spams maintenant</strong>
+          <span className="small" style={{ lineHeight: 1.5, color: '#F1E3BF' }}>
+            Si le mail de confirmation est dans tes <strong>spams</strong>, ouvre-le et appuie sur
+            <strong> « Signaler comme non-spam »</strong>. C’est ce qui te permettra de recevoir tes rappels.
+          </span>
+        </div>
+      )}
+
       <div className="card stack" style={{ alignSelf: 'stretch' }}>
         <div className="row between"><span className="muted">Prestation</span><strong>{a.services.name} · {a.services.price_eur} €</strong></div>
         <div className="row between"><span className="muted">Date</span><strong>{date[0].toUpperCase() + date.slice(1)}</strong></div>

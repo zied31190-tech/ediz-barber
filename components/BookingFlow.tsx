@@ -161,13 +161,21 @@ export default function BookingFlow({ service }: { service: Service }) {
           <input className="input" required type="email" autoComplete="email" placeholder="toi@exemple.fr" value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} />
         </label>
 
+        <div className="card stack" role="note" style={{ gap: 6, borderColor: '#B8860B', background: '#2A2414' }}>
+          <strong style={{ color: '#FFD166' }}>Important : vérifie tes spams</strong>
+          <span className="small" style={{ lineHeight: 1.5, color: '#F1E3BF' }}>
+            Après ta réservation, le mail de confirmation peut arriver dans tes <strong>spams</strong>. Si c’est le cas,
+            ouvre-le et appuie sur <strong>« Signaler comme non-spam »</strong> : sinon tu ne recevras pas tes rappels (la veille et 3 h avant).
+          </span>
+        </div>
+
         <div className="card rules stack" style={{ gap: 10 }}>
           <strong className="display" style={{ fontSize: 15 }}>À lire avant de réserver</strong>
           {RULES.map((r) => <p key={r}>• {r}</p>)}
         </div>
         <label className="check">
           <input type="checkbox" checked={accepted} onChange={(e) => setAccepted(e.target.checked)} />
-          J&apos;ai lu et j&apos;accepte ces règles.
+          J&apos;ai lu et j&apos;accepte ces règles, et je vérifierai mes spams.
         </label>
 
         {error && (
