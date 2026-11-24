@@ -360,7 +360,15 @@ function ApptSheet({ appt, onClose, onDone }: { appt: AppointmentFull; onClose: 
       <div className="card stack" style={{ gap: 8 }}>
         <span>{appt.services.name} · {appt.services.price_eur} €</span>
         <span className="muted">{cap(frenchDate(parisDay(start)))} · {parisHM(start)} – {parisHM(new Date(appt.ends_at))}</span>
-        {appt.clients.phone && <a href={`tel:${appt.clients.phone}`}>📞 {appt.clients.phone}</a>}
+        {appt.clients.phone && (
+          <>
+            <span>{appt.clients.phone}</span>
+            <div className="grid2">
+              <a className="btn btn-ghost btn-sm" href={`tel:${appt.clients.phone}`}>📞 Appeler</a>
+              <a className="btn btn-ghost btn-sm" href={`sms:${appt.clients.phone}`}>💬 Message</a>
+            </div>
+          </>
+        )}
         {appt.clients.email && <a href={`mailto:${appt.clients.email}`}>{appt.clients.email}</a>}
         {appt.created_by_admin && <span className="muted small">Ajouté à la main</span>}
       </div>
@@ -686,7 +694,7 @@ function ClientsTab({ flash }: { flash: (m: string) => void }) {
               {c.banned && <span className="badge" style={{ color: 'var(--danger)' }}>BLOQUÉ</span>}
             </div>
             <span className="muted small">
-              {c.phone ? <a href={`tel:${c.phone}`}>{c.phone}</a> : 'pas de tél.'} · {c.visits} RDV{c.noShows ? ` · ${c.noShows} lapin(s)` : ''}
+              {c.phone ? <><a href={`tel:${c.phone}`}>{c.phone}</a> · <a href={`sms:${c.phone}`}>SMS</a></> : 'pas de tél.'} · {c.visits} RDV{c.noShows ? ` · ${c.noShows} lapin(s)` : ''}
             </span>
             <button className={`btn btn-sm ${c.banned ? 'btn-primary' : 'btn-danger'}`} onClick={async () => {
               await api('/api/admin/clients', 'PATCH', { id: c.id, banned: !c.banned });
