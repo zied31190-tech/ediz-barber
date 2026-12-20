@@ -41,7 +41,7 @@ export async function GET() {
     ]);
 
     // Prochain jour avec des RDV (dans les 14 jours), pour le soir ou les jours de repos.
-    let next: { day: string; count: number; first: string } | null = null;
+    let next: { day: string; count: number; first: string; appointments: Awaited<ReturnType<typeof dayAppts>> } | null = null;
     const { data: upcoming } = await db()
       .from('appointments')
       .select('starts_at')
@@ -52,7 +52,8 @@ export async function GET() {
     if (upcoming && upcoming.length) {
       const day = parisDay(new Date(upcoming[0].starts_at));
       const same = upcoming.filter((u) => parisDay(new Date(u.starts_at)) === day);
-      next = { day, count: same.length, first: parisHM(new Date(same[0].starts_at)) };
+      // Le détail de cette journée (toujours anonyme) : le widget l'affiche quand la journée en cours est finie.
+      next = { day, count: same.length, first: parisHM(new Date(same[0].starts_at)), appointments: await dayAppts(day) };
     }
 
     return Response.json(
