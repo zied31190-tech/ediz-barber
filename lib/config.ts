@@ -11,4 +11,7 @@ export const RULES = [
   "En cas d'absence sans prévenir, la prestation manquée devra être réglée avant de pouvoir réserver à nouveau.",
 ];
 
+// Coupe urgente : affichée uniquement quand il n'y a plus aucun créneau libre.
+export const URGENT = { name: 'Coupe urgente', price: 25 };
+
 export const SITE_URL = (process.env.NEXT_PUBLIC_SITE_URL || 'http://localhost:3000').replace(/\/$/, '');

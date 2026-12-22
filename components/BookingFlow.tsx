@@ -3,9 +3,9 @@
 import { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import type { Service } from '@/lib/supabase';
-import { RULES, SALON } from '@/lib/config';
+import { RULES, SALON, URGENT } from '@/lib/config';
 import { frenchDate, shortDay } from '@/lib/time';
-import { BackIcon } from './Logo';
+import { BackIcon, InstagramIcon } from './Logo';
 import AccountLogin from './AccountLogin';
 
 type Day = { date: string; slots: string[] };
@@ -109,8 +109,20 @@ export default function BookingFlow({ service }: { service: Service }) {
                 : 'Toutes les journées ouvertes sont complètes.'}{' '}
               Repasse un peu plus tard, ou écris-moi sur Instagram pour savoir quand j’ouvre les prochains jours.
             </span>
-            <a href={SALON.instagramUrl} className="btn btn-light" style={{ marginTop: 4 }}>Écrire sur Instagram · @{SALON.instagram}</a>
             <a href="/" className="btn btn-ghost">Retour à l’accueil</a>
+          </div>
+        )}
+        {/* Coupe urgente : seulement quand il n'y a plus aucune dispo, à voir directement sur Instagram */}
+        {days !== null && !days.some((d) => d.slots.length > 0) && (
+          <div className="card stack urgent">
+            <div className="row between">
+              <strong className="display" style={{ fontSize: 20 }}>{URGENT.name}</strong>
+              <span className="display urgent-price">{URGENT.price} €</span>
+            </div>
+            <span className="small" style={{ lineHeight: 1.5 }}>
+              Pas eu le temps de réserver et besoin d’une coupe en dernière minute ? Écris-moi directement sur Instagram, on voit ensemble si je peux te prendre.
+            </span>
+            <a href={SALON.instagramUrl} className="btn btn-primary" style={{ gap: 10 }}><InstagramIcon /> Demander une coupe urgente</a>
           </div>
         )}
         {days && days.some((d) => d.slots.length > 0) && (
