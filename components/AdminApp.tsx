@@ -74,7 +74,7 @@ function rangeFor(view: View, cursor: string): [string, string] {
 }
 
 // ---------- Composant principal ----------
-export default function AdminApp({ calendarUrl, vapidKey }: { calendarUrl: string | null; vapidKey: string | null }) {
+export default function AdminApp({ siteUrl, calendarUrl, vapidKey }: { siteUrl: string; calendarUrl: string | null; vapidKey: string | null }) {
   const [tab, setTab] = useState<Tab>('planning');
   const [view, setView] = useState<View>('travail'); // à l'ouverture : les 3 prochains jours travaillés
   const [cursor, setCursor] = useState(today());
@@ -230,7 +230,7 @@ export default function AdminApp({ calendarUrl, vapidKey }: { calendarUrl: strin
 
       {tab === 'horaires' && <HoursTab flash={flash} />}
       {tab === 'clients' && <ClientsTab flash={flash} />}
-      {tab === 'reglages' && <SettingsTab calendarUrl={calendarUrl} vapidKey={vapidKey} flash={flash} />}
+      {tab === 'reglages' && <SettingsTab siteUrl={siteUrl} calendarUrl={calendarUrl} vapidKey={vapidKey} flash={flash} />}
 
       {selected && (
         <ApptSheet appt={selected} onClose={() => setSelected(null)} onDone={(m) => { setSelected(null); flash(m); refresh(); }} />
@@ -889,15 +889,19 @@ function ClientsTab({ flash }: { flash: (m: string) => void }) {
   const [q, setQ] = useState('');
   const [onlyBanned, setOnlyBanned] = useState(false);
   const [list, setList] = useState<ClientRow[] | null>(null);
+  const [total, setTotal] = useState<number | null>(null);
 
   const load = useCallback(() => {
-    api(`/api/admin/clients?q=${encodeURIComponent(q)}${onlyBanned ? '&banned=1' : ''}`).then((r) => setList(r.clients)).catch(() => {});
+    api(`/api/admin/clients?q=${encodeURIComponent(q)}${onlyBanned ? '&banned=1' : ''}`).then((r) => { setList(r.clients); setTotal(r.total ?? null); }).catch(() => {});
   }, [q, onlyBanned]);
   useEffect(() => { const t = setTimeout(load, 250); return () => clearTimeout(t); }, [load]);
 
   return (
     <>
-      <h1 style={{ margin: 0, fontSize: 22 }}>Clients</h1>
+      <div className="row between" style={{ alignItems: 'baseline' }}>
+        <h1 style={{ margin: 0, fontSize: 22 }}>Clients</h1>
+        {total !== null && <span className="muted small">{total} client{total > 1 ? 's' : ''} au total</span>}
+      </div>
       <input className="input" placeholder="Rechercher (nom, téléphone, mail)" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Rechercher un client" />
       <label className="check"><input type="checkbox" checked={onlyBanned} onChange={(e) => setOnlyBanned(e.target.checked)} /> Seulement les clients bloqués</label>
       {list === null && <p className="muted">Chargement…</p>}
@@ -932,7 +936,7 @@ function urlBase64ToUint8Array(base64: string): Uint8Array<ArrayBuffer> {
   return out;
 }
 
-function SettingsTab({ calendarUrl, vapidKey, flash }: { calendarUrl: string | null; vapidKey: string | null; flash: (m: string) => void }) {
+function SettingsTab({ siteUrl, calendarUrl, vapidKey, flash }: { siteUrl: string; calendarUrl: string | null; vapidKey: string | null; flash: (m: string) => void }) {
   const [pushState, setPushState] = useState<string>('');
 
   async function enablePush() {
@@ -976,7 +980,15 @@ function SettingsTab({ calendarUrl, vapidKey, flash }: { calendarUrl: string | n
           </>
         ) : <span className="muted small">CALENDAR_KEY manquant dans Vercel.</span>}
       </div>
-      <a className="btn btn-ghost" href="/" target="_blank">Voir le site client</a>
+      <div className="card stack">
+        <strong>Lien du site client</strong>
+        <span className="muted small">À mettre dans tes stories ou à envoyer à tes clients.</span>
+        <span style={{ overflowWrap: 'anywhere', userSelect: 'all', WebkitUserSelect: 'all' }}>{siteUrl}</span>
+        <button className="btn btn-light" onClick={async () => {
+          try { await navigator.clipboard.writeText(siteUrl); flash('Lien du site copié'); } catch { flash('Copie impossible'); }
+        }}>Copier le lien du site</button>
+        <a className="btn btn-ghost btn-sm" href="/" target="_blank">Voir le site client</a>
+      </div>
       <button className="btn btn-danger" onClick={async () => { await api('/api/admin/logout', 'POST'); window.location.href = '/admin/login'; }}>Se déconnecter</button>
     </>
   );

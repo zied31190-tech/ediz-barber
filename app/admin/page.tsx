@@ -18,5 +18,5 @@ export default async function AdminPage() {
   if (!(await isAdmin())) redirect('/admin/login');
   const key = process.env.CALENDAR_KEY;
   const calendarUrl = key ? `${SITE_URL.replace(/^https?:/, 'webcal:')}/api/calendar?key=${encodeURIComponent(key)}` : null;
-  return <AdminApp calendarUrl={calendarUrl} vapidKey={process.env.NEXT_PUBLIC_VAPID_PUBLIC_KEY || null} />;
+  return <AdminApp siteUrl={SITE_URL} calendarUrl={calendarUrl} vapidKey={process.env.NEXT_PUBLIC_VAPID_PUBLIC_KEY || null} />;
 }

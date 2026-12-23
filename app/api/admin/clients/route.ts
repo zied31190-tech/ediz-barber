@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { db } from '@/lib/supabase';
 import { denyIfNotAdmin, readJson } from '@/lib/admin-api';
+import { NO_NAME } from '@/lib/booking';
 
 export const dynamic = 'force-dynamic';
 
@@ -14,7 +15,10 @@ export async function GET(req: Request) {
   let query = db().from('clients').select('*, appointments(status)').order('created_at', { ascending: false }).limit(200);
   if (sp.get('banned') === '1') query = query.eq('banned', true);
   if (q) query = query.or(`first_name.ilike.%${q}%,last_name.ilike.%${q}%,phone.ilike.%${q}%,email.ilike.%${q}%`);
-  const { data, error } = await query;
+  // Total de tous les clients (indépendant de la recherche), sans la fiche partagée « Pause » (ni téléphone ni mail).
+  const totalQuery = db().from('clients').select('id', { count: 'exact', head: true })
+    .or(`phone.not.is.null,email.not.is.null,first_name.neq.${NO_NAME}`);
+  const [{ data, error }, { count, error: countError }] = await Promise.all([query, totalQuery]);
   if (error) return NextResponse.json({ error: error.message }, { status: 500 });
 
   const clients = (data || []).map((c) => {
@@ -25,7 +29,7 @@ export async function GET(req: Request) {
       noShows: appts.filter((a) => a.status === 'no_show').length,
     };
   });
-  return NextResponse.json({ clients });
+  return NextResponse.json({ clients, total: countError ? null : count });
 }
 
 // PATCH { id, banned } : bloquer / débloquer un client
