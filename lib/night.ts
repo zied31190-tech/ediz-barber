@@ -1,11 +1,32 @@
 // Nocturne : une soirée qui se termine après minuit (ex : 21:00 -> 01:00).
 // Les heures de journée s'arrêtent à 21 h. La soirée est enregistrée comme un bloc « Nocturne » :
 // ses créneaux ne sont donc jamais proposés au tarif normal.
-import { addDays, parisToDate } from './time.ts';
+import { addDays, parisHM, parisToDate, workDay } from './time.ts';
+import { computeSlots, type Interval } from './slots.ts';
 
 export const NIGHT_LABEL = 'Nocturne';
 export const NIGHT_START = '21:00';
-const LATEST_END = '06:00'; // au-delà, c'est sûrement une erreur de saisie
+export const NIGHT_EXTRA = 5; // supplément en euros
+
+// Prestations de la nocturne. Elles sont créées dans la base au premier besoin, « inactives » pour ne pas
+// apparaître dans la liste normale (voir lib/night-booking.ts).
+export const NIGHT_SERVICES = [
+  { name: 'Coupe nocturne', label: 'Coupe', price: 20, durationMin: 30 },
+  { name: 'Coupe + barbe nocturne', label: 'Coupe + barbe', price: 25, durationMin: 30 },
+];
+export const nightService = (name: string) => NIGHT_SERVICES.find((s) => s.name === name) ?? null;
+
+/** Créneaux libres d'une nocturne. `busy` = RDV et pauses (sans le bloc Nocturne lui-même). */
+export function nightSlots(start: Date, end: Date, busy: Interval[], now: Date): { date: string; slots: string[] } {
+  const slots = computeSlots({ dayStart: start, dayEnd: end, durationMin: 30, busy, now });
+  return { date: workDay(start), slots: slots.map(parisHM) };
+}
+
+/** Soirée du 30 + "00:30" -> le 31 à 00:30. */
+export function nightInstant(date: string, time: string): Date {
+  return parisToDate(time < '06:00' ? addDays(date, 1) : date, time);
+}
+const LATEST_END = '05:00'; // au-delà, c'est sûrement une erreur de saisie
 
 /** Vrai si l'heure de fin tombe après minuit (13:00 -> 01:00, 21:00 -> 00:00). */
 export function isOvernight(start: string, end: string): boolean {

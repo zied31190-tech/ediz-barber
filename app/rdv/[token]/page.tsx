@@ -3,7 +3,8 @@ import { notFound } from 'next/navigation';
 import ClientNotifyButton from '@/components/ClientNotifyButton';
 import { db, AppointmentFull } from '@/lib/supabase';
 import { SALON } from '@/lib/config';
-import { frenchDate, parisDay, parisHM } from '@/lib/time';
+import { dayLabel, parisHM } from '@/lib/time';
+import { nightService } from '@/lib/night';
 
 export const dynamic = 'force-dynamic';
 
@@ -35,9 +36,10 @@ export default async function RdvPage({
 
   const start = new Date(a.starts_at);
   const end = new Date(a.ends_at);
+  const night = nightService(a.services.name);
   const cancelled = a.status === 'cancelled';
   const past = start < new Date();
-  const date = frenchDate(parisDay(start));
+  const date = dayLabel(start);
 
   return (
     <main className="page" style={{ alignItems: 'center', paddingTop: 48 }}>
@@ -60,7 +62,8 @@ export default async function RdvPage({
       {!cancelled && !past && <ClientNotifyButton token={a.cancel_token} />}
 
       <div className="card stack" style={{ alignSelf: 'stretch' }}>
-        <div className="row between"><span className="muted">Prestation</span><strong>{a.services.name} · {a.services.price_eur} €</strong></div>
+        <div className="row between"><span className="muted">Prestation</span><strong>{night ? night.label : `${a.services.name} · ${a.services.price_eur} €`}</strong></div>
+        {night && <div className="row between"><span className="muted">Tarif nocturne</span><strong className="night-text">{a.services.price_eur} €</strong></div>}
         <div className="row between"><span className="muted">Date</span><strong>{date[0].toUpperCase() + date.slice(1)}</strong></div>
         <div className="row between"><span className="muted">Heure</span><strong>{parisHM(start)} – {parisHM(end)}</strong></div>
         <div className="row between"><span className="muted">Lieu</span><strong>{SALON.city}</strong></div>

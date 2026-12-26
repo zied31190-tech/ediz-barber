@@ -103,3 +103,18 @@ label.field { display: flex; flex-direction: column; gap: 6px; font-size: 13px; 
 /* Sélection de plusieurs RDV */
 .tl-selected { outline: 3px solid var(--accent); outline-offset: 2px; }
 .select-bar { position: fixed; left: 12px; right: 12px; bottom: calc(84px + env(safe-area-inset-bottom)); max-width: 696px; margin: 0 auto; display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 12px 14px; border-radius: 16px; background: var(--surface-2); border: 1px solid var(--border); box-shadow: 0 6px 24px rgba(0,0,0,0.5); z-index: 5; }
+
+/* ----- Nocturne ----- */
+:root { --night: #FFC24B; }
+.night-text { color: var(--night); }
+.night-card { display: flex; flex-direction: column; gap: 14px; padding: 20px 18px 18px; border-radius: 16px; background: var(--night); color: var(--bg); text-decoration: none; }
+.night-cta { display: flex; align-items: center; justify-content: center; min-height: 50px; border-radius: 12px; background: var(--bg); color: #FFFFFF; font-weight: 600; }
+.night-notice { padding: 14px 16px; border-radius: 14px; background: var(--night); color: var(--bg); font-size: 14px; line-height: 20px; }
+.night-recap { display: flex; justify-content: space-between; align-items: flex-end; gap: 12px; padding: 18px; border-radius: 16px; background: var(--night); color: var(--bg); }
+.night-service { display: flex; justify-content: space-between; align-items: center; min-height: 74px; padding: 10px 16px; border-radius: 16px; border: 2px solid var(--border); background: var(--surface); color: var(--text); text-align: left; cursor: pointer; }
+.night-service.selected { border-color: var(--night); }
+.btn-night { background: var(--night); color: var(--bg); }
+.night .slot.selected { background: var(--night); border-color: var(--night); }
+.night .check input { accent-color: var(--night); }
+.card-full { background: transparent; border-style: dashed; color: var(--muted); }
+.card-full:hover { border-color: var(--border); }

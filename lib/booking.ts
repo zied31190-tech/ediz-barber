@@ -1,10 +1,13 @@
 import 'server-only';
 import { db, Service, Client } from './supabase';
 import { computeSlots, Interval } from './slots.ts';
-import { addDays, parisDay, parisHM, parisToDate, shortDay } from './time.ts';
+import { addDays, dayLabel, isAfterMidnight, parisDay, parisHM, parisToDate, shortDay } from './time.ts';
 import { cleanName, normalizeEmail, normalizePhone, isDate, isTime } from './validate';
 import { sendMail } from './mail';
 import { notifyAdmin } from './push';
+import { nightInstant, nightService } from './night.ts';
+import { nightOpenings } from './night-booking';
+import { HIDDEN_SERVICES } from './config';
 
 export type DayAvailability = { date: string; slots: string[] };
 
@@ -129,7 +132,7 @@ async function insertAppointment(opts: {
     try {
       await notifyAdmin(
         appt.is_first_visit ? 'Nouveau RDV · nouveau client' : 'Nouveau RDV',
-        `${opts.client.first_name} ${opts.client.last_name} · ${opts.service.name} · ${d.dow} ${d.num} à ${parisHM(opts.start)}`,
+        `${opts.client.first_name} ${opts.client.last_name} · ${opts.service.name} · ${isAfterMidnight(opts.start) ? dayLabel(opts.start) : `${d.dow} ${d.num}`} à ${parisHM(opts.start)}`,
       );
     } catch (e) { console.error('Notification échouée', e); }
   }
@@ -137,8 +140,9 @@ async function insertAppointment(opts: {
 }
 
 async function getService(id: unknown): Promise<Service | null> {
-  const { data } = await db().from('services').select('*').eq('id', Number(id)).eq('active', true).maybeSingle();
-  return data as Service | null;
+  const { data } = await db().from('services').select('*').eq('id', Number(id)).maybeSingle();
+  const s = data as Service | null;
+  return s && (s.active || nightService(s.name)) ? s : null;
 }
 
 /** Réservation faite par un client connecté sur le site (ses infos viennent de son compte). */
@@ -150,20 +154,25 @@ export async function bookOnline(client: Client, body: Record<string, unknown>):
   if (!isDate(body.date) || !isTime(body.time)) return { ok: false, status: 400, error: 'Créneau invalide.' };
 
   const service = await getService(body.serviceId);
-  if (!service) return { ok: false, status: 400, error: 'Prestation introuvable.' };
+  const night = body.night === true;
+  // Une prestation nocturne ne se réserve que pendant une nocturne, et inversement.
+  if (!service || !!nightService(service.name) !== night || HIDDEN_SERVICES.includes(service.name)) {
+    return { ok: false, status: 400, error: 'Prestation introuvable.' };
+  }
 
   if (client.banned || await isBanned(client.phone, client.email)) {
     return { ok: false, status: 403, banned: true, error: 'La réservation en ligne n’est pas possible pour toi. Contacte-moi sur Instagram.' };
   }
 
   // On recalcule les créneaux côté serveur : on ne fait jamais confiance à ce que le navigateur envoie.
-  const days = await availability(service);
+  const days: DayAvailability[] = night ? await nightOpenings() : await availability(service);
   const day = days.find((d) => d.date === body.date);
   if (!day || !day.slots.includes(body.time as string)) {
     return { ok: false, status: 409, error: 'Ce créneau n’est plus disponible. Choisis-en un autre.' };
   }
 
-  return insertAppointment({ client, service, start: parisToDate(body.date as string, body.time as string), byAdmin: false });
+  const start = night ? nightInstant(body.date, body.time) : parisToDate(body.date, body.time);
+  return insertAppointment({ client, service, start, byAdmin: false });
 }
 
 /** RDV ajouté à la main par toi dans l'admin (client au téléphone, etc.). */

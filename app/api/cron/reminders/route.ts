@@ -4,7 +4,7 @@ import { db, AppointmentFull } from '@/lib/supabase';
 import { shouldSendEve, shouldSend3h } from '@/lib/reminders';
 import { sendMail } from '@/lib/mail';
 import { notifyClient } from '@/lib/push';
-import { parisHM } from '@/lib/time';
+import { dayLabel, isAfterMidnight, parisHM } from '@/lib/time';
 import { SALON } from '@/lib/config';
 
 export const dynamic = 'force-dynamic';
@@ -50,10 +50,13 @@ export async function GET(req: Request) {
 
       // Notification sur le téléphone du client (s'il l'a activée). Un échec n'empêche pas le mail.
       const hour = parisHM(r.starts_at);
+      const late = isAfterMidnight(r.starts_at);
       try {
         await notifyClient(
           a.clients.id,
-          kind === 'eve' ? `Rappel : demain à ${hour}` : `Rappel : aujourd'hui à ${hour}`,
+          kind === 'eve'
+            ? `Rappel : ${late ? dayLabel(r.starts_at) : 'demain'} à ${hour}`
+            : `Rappel : ${late ? 'cette nuit' : "aujourd'hui"} à ${hour}`,
           `${a.services.name} chez ${SALON.name}. Merci d'arriver à l'heure !`,
           `/rdv/${a.cancel_token}`,
         );

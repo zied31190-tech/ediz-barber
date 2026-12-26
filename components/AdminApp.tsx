@@ -2,8 +2,8 @@
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import type { AppointmentFull, Service } from '@/lib/supabase';
-import { addDays, frenchDate, parisDay, parisHM, parisToDate, shortDay } from '@/lib/time';
-import { NIGHT_LABEL, NIGHT_START, isOvernight } from '@/lib/night';
+import { addDays, dayLabel, frenchDate, isAfterMidnight, parisDay, parisHM, parisToDate, shortDay, workDay } from '@/lib/time';
+import { NIGHT_LABEL, NIGHT_SERVICES, NIGHT_START, isOvernight, nightInstant, nightService } from '@/lib/night';
 
 // ---------- Types et petits utilitaires ----------
 type Block = { id: number; starts_at: string; ends_at: string; label: string };
@@ -17,7 +17,7 @@ const VIEW_LABEL: Record<View, string> = { jour: 'Jour', '3jours': '3 jours', tr
 /** Vues en colonnes : 3 jours qui se suivent, ou les 3 prochains jours travaillés (jours fermés sautés). */
 const isCols = (v: View) => v === '3jours' || v === 'travail';
 
-const today = () => parisDay(new Date());
+const today = () => workDay(new Date());
 const hm = (t: string) => t.slice(0, 5);
 const dowIndex = (date: string) => {
   const [y, m, d] = date.split('-').map(Number);
@@ -31,8 +31,8 @@ const isPause = (a: AppointmentFull) =>
 /** Couleur d'un RDV dans le planning : blanc = RDV, bleu clair = « Pause », rouge = lapin. */
 const apptClass = (a: AppointmentFull) => (a.status === 'no_show' ? 'tl-noshow' : isPause(a) ? 'tl-pauserdv' : 'tl-rdv');
 const toMin = (t: string) => Number(t.slice(0, 2)) * 60 + Number(t.slice(3, 5));
-/** Minute de fin dans la journée ; un bloc qui passe minuit (nocturne) s'arrête à 24 h dans le planning. */
-const endMin = (start: Date, end: Date) => (parisDay(end) !== parisDay(start) ? 24 * 60 : toMin(parisHM(end)));
+/** Minute dans la journée de travail : 00:30 après une soirée = 24 h 30. */
+const workMin = (d: Date) => toMin(parisHM(d)) + (isAfterMidnight(d) ? 24 * 60 : 0);
 /** Écart en jours entre deux dates "AAAA-MM-JJ". */
 const dayDiff = (from: string, to: string) => Math.round((Date.parse(to + 'T00:00:00Z') - Date.parse(from + 'T00:00:00Z')) / 86_400_000);
 /** "Aujourd'hui", "Demain", "Après-demain", "Hier"… selon le jour affiché. */
@@ -77,7 +77,7 @@ function rangeFor(view: View, cursor: string): [string, string] {
 }
 
 // ---------- Composant principal ----------
-export default function AdminApp({ siteUrl, calendarUrl, vapidKey }: { siteUrl: string; calendarUrl: string | null; vapidKey: string | null }) {
+export default function AdminApp({ version, siteUrl, calendarUrl, vapidKey }: { version: string; siteUrl: string; calendarUrl: string | null; vapidKey: string | null }) {
   const [tab, setTab] = useState<Tab>('planning');
   const [view, setView] = useState<View>('travail'); // à l'ouverture : les 3 prochains jours travaillés
   const [cursor, setCursor] = useState(today());
@@ -104,12 +104,26 @@ export default function AdminApp({ siteUrl, calendarUrl, vapidKey }: { siteUrl: 
     return () => document.removeEventListener('visibilitychange', onVis);
   }, [refresh]);
 
+  // L'appli de l'écran d'accueil reste en mémoire : au retour dessus, on la recharge si le site a été mis à jour.
+  useEffect(() => {
+    const check = async () => {
+      if (document.visibilityState !== 'visible') return;
+      try {
+        const online = (await (await fetch('/api/version', { cache: 'no-store' })).json()).version;
+        // Jamais pendant une saisie (fenêtre ouverte).
+        if (online && online !== version && !document.querySelector('.sheet')) window.location.reload();
+      } catch { /* hors ligne : on réessaiera */ }
+    };
+    document.addEventListener('visibilitychange', check);
+    return () => document.removeEventListener('visibilitychange', check);
+  }, [version]);
+
   // Travail = chaque jour à venir (aujourd'hui compris) où il y a au moins un RDV.
   const clientDays = useMemo(() => {
     if (!agenda) return [];
     const t = today();
     const set = new Set<string>();
-    for (const a of agenda.appointments) { const d = parisDay(new Date(a.starts_at)); if (d >= t) set.add(d); }
+    for (const a of agenda.appointments) { const d = workDay(new Date(a.starts_at)); if (d >= t) set.add(d); }
     return [...set].sort();
   }, [agenda]);
   const shownDays = view === 'travail' ? clientDays : [cursor, addDays(cursor, 1), addDays(cursor, 2)];
@@ -164,7 +178,7 @@ export default function AdminApp({ siteUrl, calendarUrl, vapidKey }: { siteUrl: 
   const canSelect = view === 'jour' || isCols(view) || view === 'liste';
 
   const booked = (agenda?.appointments || []).filter((a) => a.status === 'booked' && !isPause(a)
-    && (!isCols(view) || shownDays.includes(parisDay(new Date(a.starts_at)))));
+    && (!isCols(view) || shownDays.includes(workDay(new Date(a.starts_at)))));
   const total = booked.reduce((s, a) => s + a.services.price_eur, 0);
 
   return (
@@ -203,7 +217,7 @@ export default function AdminApp({ siteUrl, calendarUrl, vapidKey }: { siteUrl: 
           {!agenda && <p className="muted">Chargement…</p>}
           {agenda && view === 'jour' && (
             <DayView date={cursor} agenda={agenda} sel={selecting ? sel : undefined} onAppt={onAppt} onBlock={setSelectedBlock}
-              onFree={(t) => { setAddAt({ date: cursor, time: t }); setAdding(true); }} />
+              onFree={(d, t) => { setAddAt({ date: d, time: t }); setAdding(true); }} />
           )}
           {agenda && isCols(view) && (
             <ThreeDayView dates={shownDays} agenda={agenda} sel={selecting ? sel : undefined} onAppt={onAppt} onBlock={setSelectedBlock}
@@ -244,12 +258,12 @@ export default function AdminApp({ siteUrl, calendarUrl, vapidKey }: { siteUrl: 
           <p className="muted" style={{ margin: 0 }}>{parisHM(new Date(selectedBlock.starts_at))} – {parisHM(new Date(selectedBlock.ends_at))}</p>
           <button className="btn btn-danger" onClick={async () => {
             await api(`/api/admin/blocks?id=${selectedBlock.id}`, 'DELETE');
-            setSelectedBlock(null); flash(selectedBlock.label === NIGHT_LABEL ? 'Nocturne supprimée' : 'Pause supprimée'); refresh();
-          }}>{selectedBlock.label === NIGHT_LABEL ? 'Supprimer la nocturne' : 'Supprimer la pause'}</button>
+            setSelectedBlock(null); flash('Pause supprimée'); refresh();
+          }}>Supprimer la pause</button>
         </Sheet>
       )}
       {adding && agenda && (
-        <AddSheet services={agenda.services} date={addAt?.date ?? (view === 'jour' ? cursor : isCols(view) ? (shownDays[0] ?? cursor) : today())} time={addAt?.time ?? null} onClose={() => setAdding(false)} onDone={(m) => { setAdding(false); flash(m); refresh(); }} />
+        <AddSheet services={agenda.services} nights={agenda.blocks.filter((b) => b.label === NIGHT_LABEL)} date={addAt?.date ?? (view === 'jour' ? cursor : isCols(view) ? (shownDays[0] ?? cursor) : today())} time={addAt?.time ?? null} onClose={() => setAdding(false)} onDone={(m) => { setAdding(false); flash(m); refresh(); }} />
       )}
 
       {toast && (
@@ -285,17 +299,18 @@ type Row =
 function dayRows(date: string, agenda: Agenda): { open: OpenDay | null; rows: Row[] } {
   const open = agenda.days.find((d) => d.day === date);
   const events: Row[] = [
-    ...agenda.appointments.filter((a) => parisDay(new Date(a.starts_at)) === date)
+    ...agenda.appointments.filter((a) => workDay(new Date(a.starts_at)) === date)
       .map((a) => ({ kind: 'appt' as const, start: new Date(a.starts_at), end: new Date(a.ends_at), appt: a })),
-    ...agenda.blocks.filter((b) => parisDay(new Date(b.starts_at)) === date)
+    ...agenda.blocks.filter((b) => b.label !== NIGHT_LABEL && workDay(new Date(b.starts_at)) === date)
       .map((b) => ({ kind: 'block' as const, start: new Date(b.starts_at), end: new Date(b.ends_at), block: b })),
-  ].sort((a, b) => a.start.getTime() - b.start.getTime() || (a.kind === 'block' ? -1 : 0) - (b.kind === 'block' ? -1 : 0)); // à heure égale, le RDV passe au-dessus du bloc
+  ].sort((a, b) => a.start.getTime() - b.start.getTime());
   if (!open) return { open: null, rows: events };
 
   // On intercale les créneaux libres (par tranches de 30 min) entre les RDV et les pauses.
   const out: Row[] = [];
   const openStart = parisToDate(date, open.start_time);
-  const openEnd = parisToDate(date, open.end_time);
+  const night = agenda.blocks.find((b) => b.label === NIGHT_LABEL && workDay(new Date(b.starts_at)) === date);
+  const openEnd = night ? new Date(night.ends_at) : parisToDate(date, open.end_time);
   let cur = openStart;
   const pushFree = (until: Date) => {
     while (cur.getTime() + 15 * 60_000 <= until.getTime()) {
@@ -314,7 +329,7 @@ function dayRows(date: string, agenda: Agenda): { open: OpenDay | null; rows: Ro
 }
 
 function DayView({ date, agenda, sel, onAppt, onBlock, onFree }: {
-  date: string; agenda: Agenda; sel?: Set<number>; onAppt: (a: AppointmentFull) => void; onBlock: (b: Block) => void; onFree: (time: string) => void;
+  date: string; agenda: Agenda; sel?: Set<number>; onAppt: (a: AppointmentFull) => void; onBlock: (b: Block) => void; onFree: (date: string, time: string) => void;
 }) {
   const rows = useMemo(() => dayRows(date, agenda), [agenda, date]);
 
@@ -344,7 +359,7 @@ function DayView({ date, agenda, sel, onAppt, onBlock, onFree }: {
             </button>
           )}
           {r.kind === 'free' && (
-            <button className="tl-box tl-free" onClick={() => onFree(parisHM(r.start))} aria-label={`Ajouter un RDV à ${parisHM(r.start)}`}>
+            <button className="tl-box tl-free" onClick={() => onFree(parisDay(r.start), parisHM(r.start))} aria-label={`Ajouter un RDV à ${parisHM(r.start)}`}>
               <span>Libre</span>
               <span aria-hidden="true" style={{ fontSize: 20, lineHeight: 1 }}>+</span>
             </button>
@@ -371,7 +386,7 @@ function ThreeDayView({ dates, agenda, sel, onAppt, onBlock, onFree, onDay }: {
     let lo = Infinity, hi = -Infinity;
     for (const d of days) {
       if (d.open) { lo = Math.min(lo, toMin(d.open.start_time)); hi = Math.max(hi, toMin(d.open.end_time)); }
-      for (const r of d.rows) { lo = Math.min(lo, toMin(parisHM(r.start))); hi = Math.max(hi, endMin(r.start, r.end)); }
+      for (const r of d.rows) { lo = Math.min(lo, workMin(r.start)); hi = Math.max(hi, workMin(r.end)); }
     }
     if (lo === Infinity) return null;
     return { lo: Math.floor(lo / 60) * 60, hi: Math.ceil(hi / 60) * 60 };
@@ -386,8 +401,8 @@ function ThreeDayView({ dates, agenda, sel, onAppt, onBlock, onFree, onDay }: {
   if (!bounds) return <div className="tl-box tl-closed">Aucun jour de travail ici · ouvre des journées dans « Horaires »</div>;
 
   const height = (bounds.hi - bounds.lo) * PX_PER_MIN;
-  const top = (d: Date) => (toMin(parisHM(d)) - bounds.lo) * PX_PER_MIN;
-  const len = (a: Date, b: Date) => Math.max(20, (endMin(a, b) - toMin(parisHM(a))) * PX_PER_MIN - 4);
+  const top = (d: Date) => (workMin(d) - bounds.lo) * PX_PER_MIN;
+  const len = (a: Date, b: Date) => Math.max(20, (workMin(b) - workMin(a)) * PX_PER_MIN - 4);
   const hours: number[] = [];
   for (let m = bounds.lo; m < bounds.hi; m += 60) hours.push(m);
 
@@ -396,7 +411,7 @@ function ThreeDayView({ dates, agenda, sel, onAppt, onBlock, onFree, onDay }: {
       <div style={{ position: 'relative', height: height + HEAD_H + 10 }}>
         {hours.map((m) => (
           <span key={m} className="tl-time" style={{ position: 'absolute', top: HEAD_H + 10 + (m - bounds.lo) * PX_PER_MIN, padding: 0 }}>
-            {String(m / 60).padStart(2, '0')}:00
+            {String((m / 60) % 24).padStart(2, '0')}:00
           </span>
         ))}
       </div>
@@ -442,7 +457,7 @@ function ThreeDayView({ dates, agenda, sel, onAppt, onBlock, onFree, onDay }: {
                   if (r.kind === 'free') {
                     return (
                       <button key={i} className="tl-box tl-free" style={{ ...pos, justifyContent: 'center', alignItems: 'center' }}
-                        onClick={() => onFree(d.date, parisHM(r.start))} aria-label={`Ajouter un RDV le ${d.date} à ${parisHM(r.start)}`}>
+                        onClick={() => onFree(parisDay(r.start), parisHM(r.start))} aria-label={`Ajouter un RDV le ${d.date} à ${parisHM(r.start)}`}>
                         <span aria-hidden="true" style={{ fontSize: 16 }}>+</span>
                       </button>
                     );
@@ -463,7 +478,7 @@ function WeekView({ start, agenda, onDay }: { start: string; agenda: Agenda; onD
     <div className="week">
       {days.map((d) => {
         const sd = shortDay(d);
-        const items = agenda.appointments.filter((a) => a.status === 'booked' && parisDay(new Date(a.starts_at)) === d);
+        const items = agenda.appointments.filter((a) => a.status === 'booked' && workDay(new Date(a.starts_at)) === d);
         const open = agenda.days.some((o) => o.day === d);
         return (
           <div className="week-col" key={d}>
@@ -493,7 +508,7 @@ function MonthView({ cursor, agenda, onDay }: { cursor: string; agenda: Agenda; 
       <div className="month">
         {['lun', 'mar', 'mer', 'jeu', 'ven', 'sam', 'dim'].map((d) => <span key={d} className="muted small" style={{ textAlign: 'center' }}>{d}</span>)}
         {days.map((d) => {
-          const n = agenda.appointments.filter((a) => a.status === 'booked' && !isPause(a) && parisDay(new Date(a.starts_at)) === d).length;
+          const n = agenda.appointments.filter((a) => a.status === 'booked' && !isPause(a) && workDay(new Date(a.starts_at)) === d).length;
           const open = agenda.days.some((o) => o.day === d);
           const inMonth = d.slice(0, 7) === cursor.slice(0, 7);
           return (
@@ -574,7 +589,7 @@ function ApptSheet({ appt, onClose, onDone }: { appt: AppointmentFull; onClose: 
       </div>
       <div className="card stack" style={{ gap: 8 }}>
         <span>{appt.services.name} · {appt.services.price_eur} €</span>
-        <span className="muted">{cap(frenchDate(parisDay(start)))} · {parisHM(start)} – {parisHM(new Date(appt.ends_at))}</span>
+        <span className="muted">{cap(dayLabel(start))} · {parisHM(start)} – {parisHM(new Date(appt.ends_at))}</span>
         {appt.clients.phone && (
           <>
             <span>{appt.clients.phone}</span>
@@ -609,13 +624,19 @@ function ApptSheet({ appt, onClose, onDone }: { appt: AppointmentFull; onClose: 
   );
 }
 
-function AddSheet({ services, date, time, onClose, onDone }: {
-  services: Service[]; date: string; time: string | null; onClose: () => void; onDone: (m: string) => void;
+function AddSheet({ services, nights, date, time, onClose, onDone }: {
+  services: Service[]; nights: Block[]; date: string; time: string | null; onClose: () => void; onDone: (m: string) => void;
 }) {
   const [mode, setMode] = useState<'rdv' | 'pause'>('rdv');
+  // Pendant une nocturne, on propose d'office la coupe au tarif nocturne.
+  function firstService(d: string, t: string): number {
+    const at = parisToDate(d, t);
+    const inNight = nights.some((n) => at >= new Date(n.starts_at) && at < new Date(n.ends_at));
+    return (services.find((s) => !!nightService(s.name) === inNight) ?? services[0])?.id ?? 0;
+  }
   // Fin de pause par défaut : 1 h après le début
-  const plusHour = (t: string) => `${String(Math.min(23, Number(t.slice(0, 2)) + 1)).padStart(2, '0')}:${t.slice(3, 5)}`;
-  const [f, setF] = useState({ serviceId: services[0]?.id ?? 0, date, time: time ?? '14:00', end: plusHour(time ?? '14:00'), label: 'Pause', firstName: '', lastName: '', phone: '', email: '' });
+  const plusHour = (t: string) => `${String((Number(t.slice(0, 2)) + 1) % 24).padStart(2, '0')}:${t.slice(3, 5)}`;
+  const [f, setF] = useState({ serviceId: firstService(date, time ?? '14:00'), date, time: time ?? '14:00', end: plusHour(time ?? '14:00'), label: 'Pause', firstName: '', lastName: '', phone: '', email: '' });
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const set = (k: keyof typeof f) => (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>) => setF({ ...f, [k]: e.target.value });
@@ -697,7 +718,7 @@ function HoursTab({ flash }: { flash: (m: string) => void }) {
     setMonth(new Date(Date.UTC(y, m - 1 + dir, 1)).toISOString().slice(0, 10));
   };
 
-  const nightOf = (d: string) => data?.blocks.find((b) => b.label === NIGHT_LABEL && parisDay(new Date(b.starts_at)) === d) || null;
+  const nightOf = (d: string) => data?.blocks.find((b) => b.label === NIGHT_LABEL && workDay(new Date(b.starts_at)) === d) || null;
 
   const openDays = (data?.days || []).filter((d) => d.day.slice(0, 7) === month.slice(0, 7));
   const daysInMonth = Number(monthEnd.slice(8));
@@ -719,7 +740,7 @@ function HoursTab({ flash }: { flash: (m: string) => void }) {
         {cells.map((d) => {
           const inMonth = d.slice(0, 7) === month.slice(0, 7);
           const open = data?.days.find((o) => o.day === d);
-          const hasRdv = data?.appointments.some((a) => a.status === 'booked' && parisDay(new Date(a.starts_at)) === d);
+          const hasRdv = data?.appointments.some((a) => a.status === 'booked' && workDay(new Date(a.starts_at)) === d);
           const night = nightOf(d);
           const past = d < today();
           if (!inMonth) return <span key={d} />;
@@ -754,7 +775,7 @@ function HoursTab({ flash }: { flash: (m: string) => void }) {
           date={editing}
           open={data.days.find((o) => o.day === editing) || null}
           night={nightOf(editing)}
-          breaks={data.blocks.filter((b) => b.label !== NIGHT_LABEL && parisDay(new Date(b.starts_at)) === editing)}
+          breaks={data.blocks.filter((b) => b.label !== NIGHT_LABEL && workDay(new Date(b.starts_at)) === editing)}
           onClose={() => setEditing(null)}
           onSaved={(m) => { setEditing(null); flash(m); load(); }}
         />
@@ -870,7 +891,7 @@ function DayHoursSheet({ date, open, night, breaks, onClose, onSaved }: {
                 <p className="small" style={{ margin: 0, padding: '12px 16px', lineHeight: 1.5, color: '#FFC24B', borderBottom: '1px solid var(--border)' }}>
                   Nocturne de {startT > NIGHT_START ? startT : NIGHT_START} à {endT}.{' '}
                   {startT < NIGHT_START ? `De ${startT} à ${NIGHT_START}, tarif normal.` : 'Pas de créneau au tarif normal.'}{' '}
-                  Les créneaux de la nocturne ne sont pas encore visibles pour les clients.
+                  Les clients réservent la nocturne sur le site : {NIGHT_SERVICES.map((s) => `${s.label.toLowerCase()} ${s.price} €`).join(', ')}.
                 </p>
               )}
               {list.map((b, i) => (

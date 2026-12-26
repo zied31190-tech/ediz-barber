@@ -4,8 +4,8 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { computeSlots } from '../lib/slots.ts';
 import { shouldSendEve, shouldSend3h, eveReminderTime } from '../lib/reminders.ts';
-import { splitNight } from '../lib/night.ts';
-import { parisToDate, parisHM, parisDay } from '../lib/time.ts';
+import { nightInstant, nightSlots, splitNight } from '../lib/night.ts';
+import { parisToDate, parisHM, parisDay, workDay, dayLabel } from '../lib/time.ts';
 
 const P = parisToDate;
 
@@ -93,4 +93,22 @@ test('nocturne : aucun créneau de la soirée au tarif normal, le lendemain n’
     const next = computeSlots({ dayStart: P('2026-12-31', '10:00'), dayEnd: P('2026-12-31', '12:00'), durationMin: 30, busy, now });
     assert.equal(next.length, 4);
   }
+});
+
+test('nocturne : créneaux de 21 h à 00:30, moins les RDV et les pauses', () => {
+  const n = splitNight('2026-12-30', '13:00', '01:00')!;
+  const now = P('2026-12-26', '22:00');
+  assert.deepEqual(nightSlots(n.startsAt, n.endsAt, [], now), { date: '2026-12-30', slots: ['21:00', '21:30', '22:00', '22:30', '23:00', '23:30', '00:00', '00:30'] });
+  const busy = [{ start: P('2026-12-30', '22:00'), end: P('2026-12-30', '22:30') }, { start: P('2026-12-31', '00:00'), end: P('2026-12-31', '00:30') }];
+  assert.deepEqual(nightSlots(n.startsAt, n.endsAt, busy, now).slots, ['21:00', '21:30', '22:30', '23:00', '23:30', '00:30']);
+});
+
+test('après minuit : bon jour, bon libellé, rappel la veille de la soirée', () => {
+  const d = nightInstant('2026-12-30', '00:30');
+  assert.equal(d.toISOString(), P('2026-12-31', '00:30').toISOString());
+  assert.equal(nightInstant('2026-12-30', '21:00').toISOString(), P('2026-12-30', '21:00').toISOString());
+  assert.equal(workDay(d), '2026-12-30');
+  assert.equal(dayLabel(d), 'nuit du 30 au 31 décembre');
+  assert.equal(dayLabel(P('2027-01-01', '00:30')), 'nuit du 31 décembre au 1 janvier');
+  assert.equal(eveReminderTime(d).toISOString(), P('2026-12-29', '21:00').toISOString());
 });

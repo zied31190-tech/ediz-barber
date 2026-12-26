@@ -2,7 +2,7 @@ import 'server-only';
 import nodemailer from 'nodemailer';
 import { SALON, RULES, SITE_URL } from './config';
 import { escapeHtml } from './validate';
-import { frenchDate, parisDay, parisHM } from './time.ts';
+import { dayLabel, isAfterMidnight, parisHM } from './time.ts';
 
 // Envoi des mails.
 // - Resend (recommandé) si RESEND_API_KEY et MAIL_FROM sont définis : adresse du domaine du salon,
@@ -57,24 +57,24 @@ export type MailAppt = {
 type Kind = 'confirmation' | 'eve' | '3h' | 'cancelled';
 
 function subject(kind: Kind, a: MailAppt): string {
-  const when = `${frenchDate(parisDay(a.startsAt))} à ${parisHM(a.startsAt)}`;
+  const when = `${dayLabel(a.startsAt)} à ${parisHM(a.startsAt)}`;
   switch (kind) {
     case 'confirmation': return `RDV confirmé : ${when}`;
-    case 'eve': return `Rappel : ton RDV demain à ${parisHM(a.startsAt)}`;
-    case '3h': return `Rappel : ton RDV aujourd'hui à ${parisHM(a.startsAt)}`;
+    case 'eve': return isAfterMidnight(a.startsAt) ? `Rappel : ton RDV ${when}` : `Rappel : ton RDV demain à ${parisHM(a.startsAt)}`;
+    case '3h': return `Rappel : ton RDV ${isAfterMidnight(a.startsAt) ? 'cette nuit' : "aujourd'hui"} à ${parisHM(a.startsAt)}`;
     case 'cancelled': return `RDV annulé : ${when}`;
   }
 }
 
 function html(kind: Kind, a: MailAppt): string {
   const name = escapeHtml(a.firstName);
-  const date = frenchDate(parisDay(a.startsAt));
+  const date = dayLabel(a.startsAt);
   const hours = `${parisHM(a.startsAt)} – ${parisHM(a.endsAt)}`;
   const rdvUrl = `${SITE_URL}/rdv/${a.cancelToken}`;
 
   const title = {
     confirmation: `C'est réservé, ${name} !`,
-    eve: `Salut ${name}, on se voit demain !`,
+    eve: `Salut ${name}, on se voit demain${isAfterMidnight(a.startsAt) ? ' soir' : ''} !`,
     '3h': `Salut ${name}, on se voit tout à l'heure !`,
     cancelled: `Ton RDV est bien annulé, ${name}.`,
   }[kind];
@@ -123,10 +123,10 @@ function html(kind: Kind, a: MailAppt): string {
 }
 
 function text(kind: Kind, a: MailAppt): string {
-  const date = frenchDate(parisDay(a.startsAt));
+  const date = dayLabel(a.startsAt);
   const intro = {
     confirmation: `C'est réservé, ${a.firstName} !`,
-    eve: `Salut ${a.firstName}, on se voit demain !`,
+    eve: `Salut ${a.firstName}, on se voit demain${isAfterMidnight(a.startsAt) ? ' soir' : ''} !`,
     '3h': `Salut ${a.firstName}, on se voit tout à l'heure !`,
     cancelled: `Ton RDV est bien annulé, ${a.firstName}.`,
   }[kind];

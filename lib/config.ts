@@ -11,6 +11,9 @@ export const RULES = [
   "En cas d'absence sans prévenir, la prestation manquée devra être réglée avant de pouvoir réserver à nouveau.",
 ];
 
+// Prestations plus proposées en ligne (gardées en base : enlève le nom d'ici pour les remettre).
+export const HIDDEN_SERVICES = ['Teinture et coupe'];
+
 // Coupe urgente : affichée uniquement quand il n'y a plus aucun créneau libre.
 export const URGENT = { name: 'Coupe urgente', price: 25 };
 

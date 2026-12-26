@@ -1,5 +1,9 @@
 import { db, Service } from '@/lib/supabase';
-import { SALON } from '@/lib/config';
+import { HIDDEN_SERVICES, SALON } from '@/lib/config';
+import { availability } from '@/lib/booking';
+import { nightOpenings } from '@/lib/night-booking';
+import { NIGHT_EXTRA, NIGHT_SERVICES } from '@/lib/night';
+import { frenchDate, shortHour } from '@/lib/time';
 import { LogoHeader, InstagramIcon } from '@/components/Logo';
 
 export const dynamic = 'force-dynamic';
@@ -11,10 +15,24 @@ function duration(min: number): string {
   return m ? `${h} h ${m}` : `${h} h`;
 }
 
-// Page d'accueil : liste des prestations
+// Page d'accueil : nocturne à venir (s'il y en a une) + liste des prestations
 export default async function Home() {
-  const { data } = await db().from('services').select('*').eq('active', true).order('position');
-  const services = (data || []) as Service[];
+  const [{ data }, allNights] = await Promise.all([
+    db().from('services').select('*').eq('active', true).order('position'),
+    nightOpenings().catch((e) => { console.error('Nocturnes', e); return []; }),
+  ]);
+  const services = ((data || []) as Service[]).filter((s) => !HIDDEN_SERVICES.includes(s.name));
+  const nights = allNights.filter((n) => n.slots.length > 0);
+
+  // Avec une nocturne ouverte, on indique clairement ce qui est complet en journée.
+  const full = new Set<number>();
+  if (nights.length) {
+    await Promise.all(services.map(async (s) => {
+      const days = await availability(s);
+      if (!days.some((d) => d.slots.length > 0)) full.add(s.id);
+    }));
+  }
+  const dayFull = services.length > 0 && full.size === services.length;
 
   return (
     <main className="page">
@@ -22,21 +40,58 @@ export default async function Home() {
         <LogoHeader />
         <a href="/compte" className="btn btn-ghost btn-sm" style={{ flexShrink: 0 }}>Mon compte</a>
       </div>
+
+      {nights.map((n) => {
+        const date = frenchDate(n.date);
+        return (
+          <a key={n.date} href={`/nocturne/${n.date}`} className="night-card">
+            <span className="row between" style={{ alignItems: 'flex-start' }}>
+              <span className="stack" style={{ gap: 4 }}>
+                <span style={{ fontSize: 14, fontWeight: 600 }}>{date[0].toUpperCase() + date.slice(1)}</span>
+                <span className="display" style={{ fontWeight: 700, fontSize: 38, lineHeight: '40px' }}>Nocturne</span>
+                <span className="display" style={{ fontWeight: 700, fontSize: 20 }}>de {shortHour(n.start)} à {shortHour(n.end)}</span>
+              </span>
+              <svg aria-hidden="true" width="84" height="84" viewBox="0 0 84 84" style={{ flexShrink: 0 }}>
+                <circle cx="42" cy="42" r="40" fill="#0E0F11" />
+                <path d="M42 42 L6 42 A36 36 0 0 1 60 10.8 Z" fill="#FFC24B" />
+                <circle cx="42" cy="42" r="4" fill="#FFFFFF" />
+              </svg>
+            </span>
+            <span style={{ fontSize: 14, lineHeight: '20px', fontWeight: 500 }}>
+              {NIGHT_SERVICES.map((s) => `${s.label} ${s.price} €`).join(', ')}.<br />
+              Tarif nocturne : {NIGHT_EXTRA} € de plus qu’en journée.
+            </span>
+            <span className="night-cta">Réserver ma place</span>
+          </a>
+        );
+      })}
+
       <div className="stack" style={{ gap: 8 }}>
-        <h1 style={{ margin: 0, fontSize: 32, lineHeight: 1.1 }}>Réserve ta coupe</h1>
-        <p className="muted" style={{ margin: 0 }}>Choisis ta prestation, puis ton créneau.</p>
+        <h1 style={{ margin: 0, fontSize: dayFull ? 30 : 32, lineHeight: 1.1 }}>{dayFull ? 'Complet en journée' : 'Réserve ta coupe'}</h1>
+        <p className="muted" style={{ margin: 0, lineHeight: 1.45 }}>
+          {dayFull
+            ? `Je n’ai plus de dispo, sauf pour la nocturne du ${frenchDate(nights[0].date).split(' ').slice(1).join(' ')}.`
+            : 'Choisis ta prestation, puis ton créneau.'}
+        </p>
       </div>
 
       <div className="stack">
-        {services.map((s) => (
-          <a key={s.id} href={`/reserver/${s.id}`} className="card card-link">
+        {services.map((s) => {
+          const info = (
             <span className="stack" style={{ gap: 4 }}>
               <span style={{ fontWeight: 600 }}>{s.name}</span>
               <span className="muted small">{duration(s.duration_min)}</span>
             </span>
-            <span className="display" style={{ fontWeight: 700, fontSize: 18 }}>{s.price_eur} €</span>
-          </a>
-        ))}
+          );
+          return full.has(s.id) ? (
+            <div key={s.id} className="card card-link card-full">{info}<span style={{ fontWeight: 600 }}>Complet</span></div>
+          ) : (
+            <a key={s.id} href={`/reserver/${s.id}`} className="card card-link">
+              {info}
+              <span className="display" style={{ fontWeight: 700, fontSize: 18 }}>{s.price_eur} €</span>
+            </a>
+          );
+        })}
       </div>
 
       <a href="/rappels" className="small" style={{ textAlign: 'center' }}>Recevoir mes rappels en notification : le tuto</a>

@@ -1,5 +1,5 @@
 import { db } from '@/lib/supabase';
-import { TZ, parisDay, parisHM, parisToDate, addDays } from '@/lib/time';
+import { TZ, parisHM, workDay, workDayStart, addDays } from '@/lib/time';
 import { formatInTimeZone } from 'date-fns-tz';
 
 export const dynamic = 'force-dynamic';
@@ -10,8 +10,8 @@ export const dynamic = 'force-dynamic';
 type Row = { starts_at: string; ends_at: string; is_first_visit: boolean; services: { name: string; price_eur: number } | null };
 
 async function dayAppts(day: string) {
-  const from = parisToDate(day, '00:00').toISOString();
-  const to = parisToDate(addDays(day, 1), '00:00').toISOString();
+  const from = workDayStart(day).toISOString();
+  const to = workDayStart(addDays(day, 1)).toISOString();
   const { data, error } = await db()
     .from('appointments')
     .select('starts_at, ends_at, is_first_visit, services(name, price_eur)')
@@ -34,7 +34,7 @@ async function dayAppts(day: string) {
 export async function GET() {
   try {
     const now = new Date();
-    const today = parisDay(now);
+    const today = workDay(now);
     const [appts, { data: open }] = await Promise.all([
       dayAppts(today),
       db().from('opening_days').select('start_time, end_time').eq('day', today).maybeSingle(),
@@ -46,12 +46,12 @@ export async function GET() {
       .from('appointments')
       .select('starts_at')
       .eq('status', 'booked')
-      .gte('starts_at', parisToDate(addDays(today, 1), '00:00').toISOString())
-      .lt('starts_at', parisToDate(addDays(today, 15), '00:00').toISOString())
+      .gte('starts_at', workDayStart(addDays(today, 1)).toISOString())
+      .lt('starts_at', workDayStart(addDays(today, 15)).toISOString())
       .order('starts_at');
     if (upcoming && upcoming.length) {
-      const day = parisDay(new Date(upcoming[0].starts_at));
-      const same = upcoming.filter((u) => parisDay(new Date(u.starts_at)) === day);
+      const day = workDay(new Date(upcoming[0].starts_at));
+      const same = upcoming.filter((u) => workDay(new Date(u.starts_at)) === day);
       // Le détail de cette journée (toujours anonyme) : le widget l'affiche quand la journée en cours est finie.
       next = { day, count: same.length, first: parisHM(new Date(same[0].starts_at)), appointments: await dayAppts(day) };
     }

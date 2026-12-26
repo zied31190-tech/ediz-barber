@@ -1,7 +1,8 @@
 import { NextResponse } from 'next/server';
 import { db } from '@/lib/supabase';
 import { denyIfNotAdmin } from '@/lib/admin-api';
-import { addDays, parisToDate } from '@/lib/time';
+import { addDays, workDayStart } from '@/lib/time';
+import { nightServices } from '@/lib/night-booking';
 import { isDate } from '@/lib/validate';
 
 export const dynamic = 'force-dynamic';
@@ -15,19 +16,21 @@ export async function GET(req: Request) {
   const to = sp.get('to');
   if (!isDate(from) || !isDate(to)) return NextResponse.json({ error: 'Dates invalides' }, { status: 400 });
 
-  const start = parisToDate(from, '00:00').toISOString();
-  const end = parisToDate(addDays(to, 1), '00:00').toISOString();
-  const [appts, blocks, days, services] = await Promise.all([
+  const start = workDayStart(from).toISOString();
+  const end = workDayStart(addDays(to, 1)).toISOString();
+  // Journées de 6 h à 6 h : un RDV à 00:30 reste dans la soirée de la veille.
+  const [appts, blocks, days, services, night] = await Promise.all([
     db().from('appointments').select('*, clients(*), services(*)').neq('status', 'cancelled')
       .gte('starts_at', start).lt('starts_at', end).order('starts_at'),
     db().from('blocks').select('*').gte('starts_at', start).lt('starts_at', end).order('starts_at'),
     db().from('opening_days').select('*').gte('day', from).lte('day', to).order('day'),
     db().from('services').select('*').eq('active', true).order('position'),
+    nightServices().catch(() => []),
   ]);
   return NextResponse.json({
     appointments: appts.data || [],
     blocks: blocks.data || [],
     days: days.data || [],
-    services: services.data || [],
+    services: [...(services.data || []), ...night],
   });
 }

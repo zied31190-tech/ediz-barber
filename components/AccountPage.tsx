@@ -4,7 +4,7 @@ import { useEffect, useState } from 'react';
 import AccountLogin from './AccountLogin';
 import { BackIcon } from './Logo';
 import { SALON } from '@/lib/config';
-import { frenchDate, parisDay, parisHM } from '@/lib/time';
+import { dayLabel, parisHM } from '@/lib/time';
 
 type Appt = { starts_at: string; ends_at: string; cancel_token: string; services: { name: string; price_eur: number } | null };
 type Me = {
@@ -49,7 +49,7 @@ export default function AccountPage() {
             {me.upcoming?.length === 0 && <p className="muted" style={{ margin: 0 }}>Aucun RDV à venir.</p>}
             {me.upcoming?.map((a) => {
               const start = new Date(a.starts_at);
-              const d = frenchDate(parisDay(start));
+              const d = dayLabel(start);
               return (
                 <a key={a.cancel_token} href={`/rdv/${a.cancel_token}`} className="card card-link">
                   <span className="stack" style={{ gap: 4 }}>
