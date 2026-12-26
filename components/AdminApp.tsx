@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import type { AppointmentFull, Service } from '@/lib/supabase';
 import { addDays, frenchDate, parisDay, parisHM, parisToDate, shortDay } from '@/lib/time';
+import { NIGHT_LABEL, NIGHT_START, isOvernight } from '@/lib/night';
 
 // ---------- Types et petits utilitaires ----------
 type Block = { id: number; starts_at: string; ends_at: string; label: string };
@@ -30,6 +31,8 @@ const isPause = (a: AppointmentFull) =>
 /** Couleur d'un RDV dans le planning : blanc = RDV, bleu clair = « Pause », rouge = lapin. */
 const apptClass = (a: AppointmentFull) => (a.status === 'no_show' ? 'tl-noshow' : isPause(a) ? 'tl-pauserdv' : 'tl-rdv');
 const toMin = (t: string) => Number(t.slice(0, 2)) * 60 + Number(t.slice(3, 5));
+/** Minute de fin dans la journée ; un bloc qui passe minuit (nocturne) s'arrête à 24 h dans le planning. */
+const endMin = (start: Date, end: Date) => (parisDay(end) !== parisDay(start) ? 24 * 60 : toMin(parisHM(end)));
 /** Écart en jours entre deux dates "AAAA-MM-JJ". */
 const dayDiff = (from: string, to: string) => Math.round((Date.parse(to + 'T00:00:00Z') - Date.parse(from + 'T00:00:00Z')) / 86_400_000);
 /** "Aujourd'hui", "Demain", "Après-demain", "Hier"… selon le jour affiché. */
@@ -241,8 +244,8 @@ export default function AdminApp({ siteUrl, calendarUrl, vapidKey }: { siteUrl: 
           <p className="muted" style={{ margin: 0 }}>{parisHM(new Date(selectedBlock.starts_at))} – {parisHM(new Date(selectedBlock.ends_at))}</p>
           <button className="btn btn-danger" onClick={async () => {
             await api(`/api/admin/blocks?id=${selectedBlock.id}`, 'DELETE');
-            setSelectedBlock(null); flash('Pause supprimée'); refresh();
-          }}>Supprimer la pause</button>
+            setSelectedBlock(null); flash(selectedBlock.label === NIGHT_LABEL ? 'Nocturne supprimée' : 'Pause supprimée'); refresh();
+          }}>{selectedBlock.label === NIGHT_LABEL ? 'Supprimer la nocturne' : 'Supprimer la pause'}</button>
         </Sheet>
       )}
       {adding && agenda && (
@@ -286,7 +289,7 @@ function dayRows(date: string, agenda: Agenda): { open: OpenDay | null; rows: Ro
       .map((a) => ({ kind: 'appt' as const, start: new Date(a.starts_at), end: new Date(a.ends_at), appt: a })),
     ...agenda.blocks.filter((b) => parisDay(new Date(b.starts_at)) === date)
       .map((b) => ({ kind: 'block' as const, start: new Date(b.starts_at), end: new Date(b.ends_at), block: b })),
-  ].sort((a, b) => a.start.getTime() - b.start.getTime());
+  ].sort((a, b) => a.start.getTime() - b.start.getTime() || (a.kind === 'block' ? -1 : 0) - (b.kind === 'block' ? -1 : 0)); // à heure égale, le RDV passe au-dessus du bloc
   if (!open) return { open: null, rows: events };
 
   // On intercale les créneaux libres (par tranches de 30 min) entre les RDV et les pauses.
@@ -368,7 +371,7 @@ function ThreeDayView({ dates, agenda, sel, onAppt, onBlock, onFree, onDay }: {
     let lo = Infinity, hi = -Infinity;
     for (const d of days) {
       if (d.open) { lo = Math.min(lo, toMin(d.open.start_time)); hi = Math.max(hi, toMin(d.open.end_time)); }
-      for (const r of d.rows) { lo = Math.min(lo, toMin(parisHM(r.start))); hi = Math.max(hi, toMin(parisHM(r.end)) || 24 * 60); }
+      for (const r of d.rows) { lo = Math.min(lo, toMin(parisHM(r.start))); hi = Math.max(hi, endMin(r.start, r.end)); }
     }
     if (lo === Infinity) return null;
     return { lo: Math.floor(lo / 60) * 60, hi: Math.ceil(hi / 60) * 60 };
@@ -384,7 +387,7 @@ function ThreeDayView({ dates, agenda, sel, onAppt, onBlock, onFree, onDay }: {
 
   const height = (bounds.hi - bounds.lo) * PX_PER_MIN;
   const top = (d: Date) => (toMin(parisHM(d)) - bounds.lo) * PX_PER_MIN;
-  const len = (a: Date, b: Date) => Math.max(20, ((toMin(parisHM(b)) || 24 * 60) - toMin(parisHM(a))) * PX_PER_MIN - 4);
+  const len = (a: Date, b: Date) => Math.max(20, (endMin(a, b) - toMin(parisHM(a))) * PX_PER_MIN - 4);
   const hours: number[] = [];
   for (let m = bounds.lo; m < bounds.hi; m += 60) hours.push(m);
 
@@ -694,6 +697,8 @@ function HoursTab({ flash }: { flash: (m: string) => void }) {
     setMonth(new Date(Date.UTC(y, m - 1 + dir, 1)).toISOString().slice(0, 10));
   };
 
+  const nightOf = (d: string) => data?.blocks.find((b) => b.label === NIGHT_LABEL && parisDay(new Date(b.starts_at)) === d) || null;
+
   const openDays = (data?.days || []).filter((d) => d.day.slice(0, 7) === month.slice(0, 7));
   const daysInMonth = Number(monthEnd.slice(8));
   const monthName = cap(frenchDate(month).split(' ').slice(2).join(' '));
@@ -715,6 +720,7 @@ function HoursTab({ flash }: { flash: (m: string) => void }) {
           const inMonth = d.slice(0, 7) === month.slice(0, 7);
           const open = data?.days.find((o) => o.day === d);
           const hasRdv = data?.appointments.some((a) => a.status === 'booked' && parisDay(new Date(a.starts_at)) === d);
+          const night = nightOf(d);
           const past = d < today();
           if (!inMonth) return <span key={d} />;
           return (
@@ -723,7 +729,7 @@ function HoursTab({ flash }: { flash: (m: string) => void }) {
               className="month-cell"
               disabled={past}
               onClick={() => setEditing(d)}
-              aria-label={`${frenchDate(d)}${open ? `, ouvert de ${hm(open.start_time)} à ${hm(open.end_time)}` : ', fermé'}`}
+              aria-label={`${frenchDate(d)}${open ? `, ouvert de ${hm(open.start_time)} à ${night ? parisHM(new Date(night.ends_at)) : hm(open.end_time)}` : ', fermé'}`}
               style={{
                 alignItems: 'flex-start', justifyContent: 'flex-start', padding: '6px 6px', minHeight: 64, position: 'relative',
                 background: open ? '#1E2F4A' : 'var(--surface)', opacity: past ? 0.45 : 1,
@@ -734,7 +740,7 @@ function HoursTab({ flash }: { flash: (m: string) => void }) {
               {hasRdv && <span aria-hidden="true" style={{ position: 'absolute', top: 6, right: 6, width: 8, height: 8, borderRadius: 4, background: '#FF9F40' }} />}
               {open && (
                 <span style={{ fontSize: 10, lineHeight: 1.3, textAlign: 'left', color: '#C9D6EA' }}>
-                  {hm(open.start_time)}<br />{hm(open.end_time)}
+                  {hm(open.start_time)}<br />{night ? parisHM(new Date(night.ends_at)) : hm(open.end_time)}
                 </span>
               )}
             </button>
@@ -747,7 +753,8 @@ function HoursTab({ flash }: { flash: (m: string) => void }) {
         <DayHoursSheet
           date={editing}
           open={data.days.find((o) => o.day === editing) || null}
-          breaks={data.blocks.filter((b) => parisDay(new Date(b.starts_at)) === editing)}
+          night={nightOf(editing)}
+          breaks={data.blocks.filter((b) => b.label !== NIGHT_LABEL && parisDay(new Date(b.starts_at)) === editing)}
           onClose={() => setEditing(null)}
           onSaved={(m) => { setEditing(null); flash(m); load(); }}
         />
@@ -775,35 +782,39 @@ function Switch({ checked, onChange, label }: { checked: boolean; onChange: (v: 
   );
 }
 
-function DayHoursSheet({ date, open, breaks, onClose, onSaved }: {
-  date: string; open: OpenDay | null; breaks: Block[]; onClose: () => void; onSaved: (m: string) => void;
+function DayHoursSheet({ date, open, night, breaks, onClose, onSaved }: {
+  date: string; open: OpenDay | null; night: Block | null; breaks: Block[]; onClose: () => void; onSaved: (m: string) => void;
 }) {
   const remembered = (() => {
     try { return JSON.parse(localStorage.getItem('eb-hours') || 'null') as { start: string; end: string } | null; } catch { return null; }
   })();
   const [working, setWorking] = useState(!!open);
   const [startT, setStartT] = useState(open ? hm(open.start_time) : remembered?.start || '10:00');
-  const [endT, setEndT] = useState(open ? hm(open.end_time) : remembered?.end || '20:00');
+  const [endT, setEndT] = useState(open ? (night ? parisHM(new Date(night.ends_at)) : hm(open.end_time)) : remembered?.end || '20:00');
   const [list, setList] = useState<BreakDraft[]>(
     breaks.map((b) => ({ id: b.id, start: parisHM(new Date(b.starts_at)), end: parisHM(new Date(b.ends_at)) })),
   );
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
+  // Fin après minuit = nocturne. Les heures d'après minuit comptent comme 24 h + l'heure, pour pouvoir les comparer.
+  const overnight = isOvernight(startT, endT);
+  const pos = (t: string) => toMin(t) + (overnight && t < startT ? 24 * 60 : 0);
+
   const updateBreak = (i: number, k: 'start' | 'end', v: string) => setList(list.map((b, j) => (j === i ? { ...b, [k]: v } : b)));
 
   async function save() {
     setError(null);
-    if (working && endT <= startT) { setError('L’heure de fin doit être après l’heure de début.'); return; }
+    if (working && endT <= startT && !overnight) { setError('L’heure de fin doit être après l’heure de début.'); return; }
     for (const b of list) {
-      if (b.end <= b.start) { setError('Une pause a une fin avant son début.'); return; }
-      if (working && (b.start < startT || b.end > endT)) { setError('Une pause est en dehors des horaires de la journée.'); return; }
+      if (pos(b.end) <= pos(b.start)) { setError('Une pause a une fin avant son début.'); return; }
+      if (working && (pos(b.start) < pos(startT) || pos(b.end) > pos(endT))) { setError('Une pause est en dehors des horaires de la journée.'); return; }
     }
     setBusy(true);
     try {
       if (working) {
         await api('/api/admin/days', 'POST', { date, start: startT, end: endT });
-        try { localStorage.setItem('eb-hours', JSON.stringify({ start: startT, end: endT })); } catch {}
+        if (!overnight) try { localStorage.setItem('eb-hours', JSON.stringify({ start: startT, end: endT })); } catch {}
       } else if (open) {
         await api(`/api/admin/days?date=${date}`, 'DELETE');
       }
@@ -816,7 +827,7 @@ function DayHoursSheet({ date, open, breaks, onClose, onSaved }: {
       if (working) {
         for (const b of list) {
           const unchanged = b.id && breaks.some((o) => o.id === b.id && parisHM(new Date(o.starts_at)) === b.start && parisHM(new Date(o.ends_at)) === b.end);
-          if (!unchanged) await api('/api/admin/blocks', 'POST', { date, start: b.start, end: b.end, label: 'Pause' });
+          if (!unchanged) await api('/api/admin/blocks', 'POST', { date: pos(b.start) >= 24 * 60 ? addDays(date, 1) : date, start: b.start, end: b.end, label: 'Pause' });
         }
       }
       onSaved(working ? 'Horaires enregistrés' : 'Journée fermée');
@@ -855,6 +866,13 @@ function DayHoursSheet({ date, open, breaks, onClose, onSaved }: {
                   <input className="input" style={{ width: 104, textAlign: 'center' }} type="time" step={300} aria-label="Fin" value={endT} onChange={(e) => setEndT(e.target.value)} />
                 </span>
               </div>
+              {overnight && (
+                <p className="small" style={{ margin: 0, padding: '12px 16px', lineHeight: 1.5, color: '#FFC24B', borderBottom: '1px solid var(--border)' }}>
+                  Nocturne de {startT > NIGHT_START ? startT : NIGHT_START} à {endT}.{' '}
+                  {startT < NIGHT_START ? `De ${startT} à ${NIGHT_START}, tarif normal.` : 'Pas de créneau au tarif normal.'}{' '}
+                  Les créneaux de la nocturne ne sont pas encore visibles pour les clients.
+                </p>
+              )}
               {list.map((b, i) => (
                 <div key={i} className="row between" style={{ padding: '12px 16px', borderBottom: '1px solid var(--border)' }}>
                   <span className="row" style={{ gap: 8 }}>

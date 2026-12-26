@@ -4,6 +4,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { computeSlots } from '../lib/slots.ts';
 import { shouldSendEve, shouldSend3h, eveReminderTime } from '../lib/reminders.ts';
+import { splitNight } from '../lib/night.ts';
 import { parisToDate, parisHM, parisDay } from '../lib/time.ts';
 
 const P = parisToDate;
@@ -70,4 +71,26 @@ test('rappel 3 h avant', () => {
   assert.equal(shouldSend3h(a, P('2026-11-26', '15:00')), false);
   const lastMinute = { starts_at: P('2026-11-26', '15:00'), created_at: P('2026-11-26', '13:00') };
   assert.equal(shouldSend3h(lastMinute, P('2026-11-26', '13:10')), false);
+});
+
+test('nocturne : 13:00 -> 01:00 = journée jusqu’à 21 h + nocturne jusqu’au lendemain 1 h', () => {
+  const n = splitNight('2026-12-30', '13:00', '01:00')!;
+  assert.equal(n.dayEnd, '21:00');
+  assert.equal(n.startsAt.toISOString(), P('2026-12-30', '21:00').toISOString());
+  assert.equal(n.endsAt.toISOString(), P('2026-12-31', '01:00').toISOString());
+  assert.equal(splitNight('2026-12-30', '10:00', '20:00'), null);
+  assert.equal(splitNight('2026-12-30', '18:00', '10:00'), null); // erreur de saisie, pas une nocturne
+});
+
+test('nocturne : aucun créneau de la soirée au tarif normal, le lendemain n’est pas touché', () => {
+  for (const start of ['13:00', '21:00', '22:00']) {
+    const n = splitNight('2026-12-30', start, '01:00')!;
+    const busy = [{ start: n.startsAt, end: n.endsAt }];
+    const now = P('2026-12-26', '22:00');
+    const slots = computeSlots({ dayStart: P('2026-12-30', start), dayEnd: P('2026-12-30', n.dayEnd), durationMin: 30, busy, now }).map(parisHM);
+    assert.ok(slots.every((t) => t < '21:00'), start);
+    assert.equal(slots.length, start === '13:00' ? 16 : 0);
+    const next = computeSlots({ dayStart: P('2026-12-31', '10:00'), dayEnd: P('2026-12-31', '12:00'), durationMin: 30, busy, now });
+    assert.equal(next.length, 4);
+  }
 });
