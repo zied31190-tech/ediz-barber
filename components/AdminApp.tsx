@@ -32,8 +32,9 @@ const isPause = (a: AppointmentFull) =>
   ['Pause', 'Sans nom'].includes(a.clients.first_name) && !a.clients.phone && !a.clients.email;
 /** Créneau « Coupe urgente » ouvert à la main (réservable en ligne). */
 const isUrgent = (b: Block) => b.label === URGENT.name;
-/** Couleur d'un RDV dans le planning : blanc = RDV, bleu clair = « Pause », rouge = lapin. */
-const apptClass = (a: AppointmentFull) => (a.status === 'no_show' ? 'tl-noshow' : isPause(a) ? 'tl-pauserdv' : 'tl-rdv');
+const isUrgentAppt = (a: AppointmentFull) => a.services.name === URGENT.name;
+/** Couleur d'un RDV dans le planning : blanc = RDV, vert = coupe urgente, bleu clair = « Pause », rouge = lapin. */
+const apptClass = (a: AppointmentFull) => (a.status === 'no_show' ? 'tl-noshow' : isPause(a) ? 'tl-pauserdv' : isUrgentAppt(a) ? 'tl-urgentrdv' : 'tl-rdv');
 const toMin = (t: string) => Number(t.slice(0, 2)) * 60 + Number(t.slice(3, 5));
 /** Minute dans la journée de travail : 00:30 après une soirée = 24 h 30. */
 const workMin = (d: Date) => toMin(parisHM(d)) + (isAfterMidnight(d) ? 24 * 60 : 0);
@@ -494,7 +495,7 @@ function WeekView({ start, agenda, onDay }: { start: string; agenda: Agenda; onD
               {!open && <><br /><span style={{ fontSize: 10 }}>fermé</span></>}
             </button>
             {items.map((a) => (
-              <button key={a.id} className="week-item" style={{ border: 0, textAlign: 'left', cursor: 'pointer', ...(isPause(a) ? { background: '#A8D8F5', color: '#0E0F11' } : {}) }} onClick={() => onDay(d)}>
+              <button key={a.id} className="week-item" style={{ border: 0, textAlign: 'left', cursor: 'pointer', ...(isPause(a) ? { background: '#A8D8F5', color: '#0E0F11' } : isUrgentAppt(a) ? { background: 'var(--accent)', color: 'var(--bg)' } : {}) }} onClick={() => onDay(d)}>
                 {parisHM(new Date(a.starts_at))} {a.clients.first_name}
               </button>
             ))}
