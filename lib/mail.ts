@@ -194,7 +194,7 @@ export async function sendAccountCreated(firstName: string, email: string, token
     <div style="background:#FFFFFF;border-radius:16px;overflow:hidden">
       <div style="background:#0E0F11;padding:20px 24px;color:#FFFFFF;font-weight:bold;letter-spacing:3px">EDIZ BARBER</div>
       <div style="padding:24px">
-        <h1 style="font-size:22px;margin:0 0 8px">Ton compte est créé, ${escapeHtml(firstName)} !</h1>
+        <h1 style="font-size:22px;margin:0 0 8px">Ton compte est créé, ${escapeHtml(firstName)}&nbsp;!</h1>
         <p style="margin:0 0 16px;color:#5C626B;line-height:1.5">Je t'ai créé un compte pour réserver tes coupes en ligne. Il te reste juste à choisir ton mot de passe.</p>
         <div style="background:#F4F5F7;border-radius:12px;padding:16px;line-height:1.7">Ton mail de connexion<br><strong>${escapeHtml(email)}</strong></div>
         <a href="${url}" style="display:block;text-align:center;padding:14px;border-radius:12px;font-weight:600;text-decoration:none;margin-top:16px;background:#0E0F11;color:#FFFFFF">Choisir mon mot de passe</a>
