@@ -924,7 +924,7 @@ function DayHoursSheet({ date, open, night, breaks, onClose, onSaved }: {
 }
 
 // ---------- Onglet Clients ----------
-function AddClientSheet({ onClose, onDone }: { onClose: () => void; onDone: () => void }) {
+function AddClientSheet({ onClose, onDone }: { onClose: () => void; onDone: (msg: string) => void }) {
   const [f, setF] = useState({ firstName: '', lastName: '', phone: '', email: '' });
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -934,8 +934,8 @@ function AddClientSheet({ onClose, onDone }: { onClose: () => void; onDone: () =
     e.preventDefault();
     setBusy(true); setError(null);
     try {
-      await api('/api/admin/clients', 'POST', f);
-      onDone();
+      const { mail } = await api('/api/admin/clients', 'POST', f);
+      onDone(mail === 'sent' ? 'Compte créé, mail envoyé' : mail === 'failed' ? 'Client ajouté, mais le mail n’est pas parti' : 'Client ajouté');
     } catch (err) { setError((err as Error).message); setBusy(false); }
   }
 
@@ -948,9 +948,10 @@ function AddClientSheet({ onClose, onDone }: { onClose: () => void; onDone: () =
           <label className="field">Nom (facultatif)<input className="input" maxLength={60} autoComplete="off" value={f.lastName} onChange={set('lastName')} /></label>
         </div>
         <label className="field">Téléphone (facultatif)<input className="input" type="tel" autoComplete="off" value={f.phone} onChange={set('phone')} /></label>
-        <label className="field">Mail (facultatif, pour les rappels)<input className="input" type="email" autoComplete="off" value={f.email} onChange={set('email')} /></label>
+        <label className="field">Mail (facultatif)<input className="input" type="email" autoComplete="off" value={f.email} onChange={set('email')} /></label>
+        <p className="muted small" style={{ margin: 0, lineHeight: 1.5 }}>Avec un mail, le client reçoit un lien pour choisir son mot de passe.</p>
         {error && <p className="error" role="alert" style={{ margin: 0 }}>{error}</p>}
-        <button className="btn btn-primary" disabled={busy}>{busy ? 'Ajout…' : 'Ajouter le client'}</button>
+        <button className="btn btn-primary" disabled={busy}>{busy ? 'Ajout…' : f.email.trim() ? 'Créer le compte et envoyer le mail' : 'Ajouter le client'}</button>
       </form>
     </Sheet>
   );
@@ -997,9 +998,9 @@ function ClientsTab({ flash }: { flash: (m: string) => void }) {
         ))}
       </div>
       {adding && (
-        <AddClientSheet onClose={() => setAdding(false)} onDone={() => {
+        <AddClientSheet onClose={() => setAdding(false)} onDone={(msg) => {
           // Recherche et filtre remis à zéro : le nouveau client apparaît en haut de la liste.
-          setAdding(false); setQ(''); setOnlyBanned(false); flash('Client ajouté');
+          setAdding(false); setQ(''); setOnlyBanned(false); flash(msg);
           if (!q && !onlyBanned) load(); // sinon la remise à zéro recharge déjà la liste
         }} />
       )}

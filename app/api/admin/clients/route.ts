@@ -2,6 +2,8 @@ import { NextResponse } from 'next/server';
 import { db } from '@/lib/supabase';
 import { denyIfNotAdmin, readJson } from '@/lib/admin-api';
 import { NO_NAME } from '@/lib/booking';
+import { ACTIVATION_DAYS, activationToken } from '@/lib/client-auth';
+import { sendAccountCreated } from '@/lib/mail';
 import { cleanName, normalizeEmail, normalizePhone } from '@/lib/validate';
 
 export const dynamic = 'force-dynamic';
@@ -33,7 +35,8 @@ export async function GET(req: Request) {
   return NextResponse.json({ clients, total: countError ? null : count });
 }
 
-// POST { firstName, lastName?, phone?, email? } : créer un client à la main (sans mot de passe, aucun mail envoyé).
+// POST { firstName, lastName?, phone?, email? } : créer un client à la main 
+// Avec un mail : le client reçoit « Ton compte est créé » avec un lien pour choisir son mot de passe.
 // S'il crée son compte plus tard avec le même téléphone ou mail, le compte est rattaché à cette fiche.
 export async function POST(req: Request) {
   const denied = await denyIfNotAdmin();
@@ -63,13 +66,22 @@ export async function POST(req: Request) {
     if (data[0]) return bad(`${what} est déjà dans tes clients : ${`${data[0].first_name} ${data[0].last_name}`.trim()}.`, 409);
   }
 
-  const { error } = await db().from('clients').insert({ first_name: firstName, last_name: lastName, phone, email });
+  const { data: created, error } = await db().from('clients')
+    .insert({ first_name: firstName, last_name: lastName, phone, email }).select('id').single();
   if (error) {
     if (error.code === '23505') return bad('Ce numéro est déjà dans tes clients.', 409);
     console.error(error);
     return bad('Erreur, réessaie dans un instant.', 500);
   }
-  return NextResponse.json({ ok: true });
+  if (!email) return NextResponse.json({ ok: true, mail: 'none' });
+  try {
+    await sendAccountCreated(firstName, email, activationToken(created.id, email), ACTIVATION_DAYS);
+    return NextResponse.json({ ok: true, mail: 'sent' });
+  } catch (e) {
+    // La fiche est créée quand même : le client pourra passer par « Mot de passe oublié ? ».
+    console.error('Mail de création de compte échoué', e);
+    return NextResponse.json({ ok: true, mail: 'failed' });
+  }
 }
 
 // PATCH { id, banned } : bloquer / débloquer un client

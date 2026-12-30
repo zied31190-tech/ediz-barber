@@ -184,3 +184,29 @@ export async function sendLoginCode(email: string, code: string, ttlMin: number)
   ].join('\n');
   await deliver({ to: email, subject: `${code} : ton code de vérification ${SALON.name}`, html, text });
 }
+
+/** Mail « Ton compte est créé » (compte créé par l'admin), avec le lien pour choisir son mot de passe. */
+export async function sendAccountCreated(firstName: string, email: string, token: string, days: number): Promise<void> {
+  if (!mailConfigured()) throw new Error('Envoi de mail non configuré');
+  const url = `${SITE_URL}/compte/activer/${token}`;
+  const html = `<!doctype html><html lang="fr"><body style="margin:0;background:#E9EBEE;font-family:Arial,Helvetica,sans-serif;color:#0E0F11">
+  <div style="max-width:560px;margin:0 auto;padding:24px">
+    <div style="background:#FFFFFF;border-radius:16px;overflow:hidden">
+      <div style="background:#0E0F11;padding:20px 24px;color:#FFFFFF;font-weight:bold;letter-spacing:3px">EDIZ BARBER</div>
+      <div style="padding:24px">
+        <h1 style="font-size:22px;margin:0 0 8px">Ton compte est créé, ${escapeHtml(firstName)} !</h1>
+        <p style="margin:0 0 16px;color:#5C626B;line-height:1.5">Je t'ai créé un compte pour réserver tes coupes en ligne. Il te reste juste à choisir ton mot de passe.</p>
+        <div style="background:#F4F5F7;border-radius:12px;padding:16px;line-height:1.7">Ton mail de connexion<br><strong>${escapeHtml(email)}</strong></div>
+        <a href="${url}" style="display:block;text-align:center;padding:14px;border-radius:12px;font-weight:600;text-decoration:none;margin-top:16px;background:#0E0F11;color:#FFFFFF">Choisir mon mot de passe</a>
+        <p style="font-size:12px;color:#5C626B;margin-top:20px;line-height:1.5">Ce lien est personnel et valable ${days} jours. Tu ne connais pas ${SALON.name} ? Ignore ce mail.</p>
+      </div>
+    </div>
+  </div></body></html>`;
+  const text = [
+    `Ton compte est créé, ${firstName} !`, '',
+    "Je t'ai créé un compte pour réserver tes coupes en ligne. Il te reste juste à choisir ton mot de passe.", '',
+    `Ton mail de connexion : ${email}`, `Choisir mon mot de passe : ${url}`, '',
+    `Ce lien est personnel et valable ${days} jours. Tu ne connais pas ${SALON.name} ? Ignore ce mail.`,
+  ].join('\n');
+  await deliver({ to: email, subject: `Ton compte ${SALON.name} est créé`, html, text });
+}

@@ -162,3 +162,29 @@ export async function clientByEmail(email: string): Promise<Client | null> {
     .order('created_at', { ascending: false }).limit(1);
   return (data?.[0] as Client | undefined) ?? null;
 }
+
+/* ---------- Lien « choisir mon mot de passe » (compte créé par l'admin) ---------- */
+
+export const ACTIVATION_DAYS = 7;
+
+const activationSig = (id: number, exp: number, email: string) => sign('activation', `${id}.${exp}.${email}`);
+
+/** Lien signé envoyé par mail : lié à la fiche ET à son adresse mail, valable 7 jours. Rien à stocker en base. */
+export function activationToken(id: number, email: string): string {
+  const exp = Math.floor(Date.now() / 1000) + ACTIVATION_DAYS * 24 * 60 * 60;
+  return `${id}.${exp}.${activationSig(id, exp, email)}`;
+}
+
+type Activation = { ok: true; client: Client } | { ok: false; reason: 'invalid' | 'used' };
+
+/** Vérifie le lien. Une fois le mot de passe choisi, il ne sert plus à rien (usage unique). */
+export async function checkActivation(token: string): Promise<Activation> {
+  const m = /^(\d{1,9})\.(\d{1,12})\.([0-9a-f]{64})$/.exec(token);
+  if (!m || Number(m[2]) < Date.now() / 1000) return { ok: false, reason: 'invalid' };
+  const { data, error } = await db().from('clients').select('*').eq('id', Number(m[1])).maybeSingle();
+  if (error) throw error;
+  const client = data as Client | null;
+  if (!client?.email || !safeEqual(m[3], activationSig(client.id, Number(m[2]), client.email))) return { ok: false, reason: 'invalid' };
+  if (client.password_hash) return { ok: false, reason: 'used' };
+  return { ok: true, client };
+}
