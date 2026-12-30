@@ -5,6 +5,7 @@ import type { AppointmentFull, Service } from '@/lib/supabase';
 import { addDays, dayLabel, frenchDate, isAfterMidnight, parisDay, parisHM, parisToDate, shortDay, workDay } from '@/lib/time';
 import { NIGHT_LABEL, NIGHT_SERVICES, NIGHT_START, isOvernight, nightInstant, nightService } from '@/lib/night';
 import { URGENT } from '@/lib/urgent';
+import { overlaps } from '@/lib/slots';
 
 // ---------- Types et petits utilitaires ----------
 type Block = { id: number; starts_at: string; ends_at: string; label: string };
@@ -283,7 +284,7 @@ export default function AdminApp({ version, siteUrl, calendarUrl, vapidKey }: { 
           ['clients', 'Clients', 'M9 4a4 4 0 1 0 0 8a4 4 0 1 0 0-8M2 21c0-4 3-6 7-6s7 2 7 6'],
           ['reglages', 'Réglages', 'M4 6h16M4 12h16M4 18h16'],
         ] as [Tab, string, string][]).map(([t, label, d]) => (
-          <button key={t} className={tab === t ? 'active' : ''} onClick={() => setTab(t)} aria-current={tab === t}>
+          <button key={t} className={tab === t ? 'active' : ''} onClick={() => { setTab(t); if (t === 'planning') refresh(); }} aria-current={tab === t}>
             <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true"><path d={d} /></svg>
             {label}
           </button>
@@ -633,7 +634,7 @@ function ApptSheet({ appt, onClose, onDone }: { appt: AppointmentFull; onClose: 
 function AddSheet({ services, nights, date, time, onClose, onDone }: {
   services: Service[]; nights: Block[]; date: string; time: string | null; onClose: () => void; onDone: (m: string) => void;
 }) {
-  const [mode, setMode] = useState<'rdv' | 'urgent' | 'pause'>('rdv');
+  const [mode, setMode] = useState<'rdv' | 'pause'>('rdv');
   // Pendant une nocturne, on propose d'office la coupe au tarif nocturne.
   function firstService(d: string, t: string): number {
     const at = parisToDate(d, t);
@@ -654,9 +655,6 @@ function AddSheet({ services, nights, date, time, onClose, onDone }: {
       if (mode === 'rdv') {
         await api('/api/admin/appointments', 'POST', { ...f, serviceId: Number(f.serviceId) });
         onDone('RDV ajouté');
-      } else if (mode === 'urgent') {
-        await api('/api/admin/urgent', 'POST', { date: f.date, time: f.time });
-        onDone('Créneau urgent en ligne');
       } else {
         await api('/api/admin/blocks', 'POST', { date: f.date, start: f.time, end: f.end, label: f.label });
         onDone('Pause ajoutée');
@@ -666,9 +664,8 @@ function AddSheet({ services, nights, date, time, onClose, onDone }: {
 
   return (
     <Sheet onClose={onClose}>
-      <div className="tabs" style={{ gridTemplateColumns: 'repeat(3, minmax(0, 1fr))' }}>
+      <div className="tabs" style={{ gridTemplateColumns: 'repeat(2, minmax(0, 1fr))' }}>
         <button type="button" className={`tab ${mode === 'rdv' ? 'active' : ''}`} onClick={() => setMode('rdv')}>RDV</button>
-        <button type="button" className={`tab ${mode === 'urgent' ? 'active' : ''}`} onClick={() => setMode('urgent')}>Urgent</button>
         <button type="button" className={`tab ${mode === 'pause' ? 'active' : ''}`} onClick={() => setMode('pause')}>Pause</button>
       </div>
       <form onSubmit={submit} className="stack">
@@ -676,12 +673,7 @@ function AddSheet({ services, nights, date, time, onClose, onDone }: {
           <label className="field">Date<input className="input" type="date" required value={f.date} onChange={set('date')} /></label>
           <label className="field">{mode === 'pause' ? 'Début' : 'Heure'}<input className="input" type="time" step={300} required value={f.time} onChange={set('time')} /></label>
         </div>
-        {mode === 'urgent' ? (
-          <p className="small" style={{ margin: 0, lineHeight: 1.5 }}>
-            <strong>{URGENT.name} : {URGENT.price} €, {URGENT.durationMin} min.</strong><br />
-            <span className="muted">Le créneau apparaît tout de suite sur le site, même en dehors de tes horaires. Le premier qui réserve le prend.</span>
-          </p>
-        ) : mode === 'pause' ? (
+        {mode === 'pause' ? (
           <div className="grid2">
             <label className="field">Fin<input className="input" type="time" step={300} required value={f.end} onChange={set('end')} /></label>
             <label className="field">Libellé<input className="input" value={f.label} onChange={set('label')} /></label>
@@ -702,7 +694,7 @@ function AddSheet({ services, nights, date, time, onClose, onDone }: {
           </>
         )}
         {error && <p className="error" style={{ margin: 0 }}>{error}</p>}
-        <button className="btn btn-primary" disabled={busy}>{mode === 'rdv' ? 'Ajouter le RDV' : mode === 'urgent' ? 'Mettre le créneau en ligne' : 'Ajouter la pause'}</button>
+        <button className="btn btn-primary" disabled={busy}>{mode === 'rdv' ? 'Ajouter le RDV' : 'Ajouter la pause'}</button>
       </form>
     </Sheet>
   );
@@ -758,6 +750,7 @@ function HoursTab({ flash }: { flash: (m: string) => void }) {
           const hasRdv = data?.appointments.some((a) => a.status === 'booked' && workDay(new Date(a.starts_at)) === d);
           const night = nightOf(d);
           const past = d < today();
+          const hasUrgent = data?.blocks.some((b) => isUrgent(b) && workDay(new Date(b.starts_at)) === d);
           if (!inMonth) return <span key={d} />;
           return (
             <button
@@ -779,11 +772,12 @@ function HoursTab({ flash }: { flash: (m: string) => void }) {
                   {hm(open.start_time)}<br />{night ? parisHM(new Date(night.ends_at)) : hm(open.end_time)}
                 </span>
               )}
+              {hasUrgent && <span style={{ fontSize: 10, lineHeight: 1.3, color: 'var(--accent)' }}>Urgent</span>}
             </button>
           );
         })}
       </div>
-      <p className="muted small" style={{ margin: 0 }}>Touche un jour pour l’ouvrir, changer les horaires ou ajouter une pause. Point orange = RDV pris.</p>
+      <p className="muted small" style={{ margin: 0 }}>Touche un jour pour l’ouvrir, changer les horaires, ajouter une pause ou une coupe urgente. Point orange = RDV pris.</p>
 
       {editing && data && (
         <DayHoursSheet
@@ -791,6 +785,8 @@ function HoursTab({ flash }: { flash: (m: string) => void }) {
           open={data.days.find((o) => o.day === editing) || null}
           night={nightOf(editing)}
           breaks={data.blocks.filter((b) => b.label !== NIGHT_LABEL && !isUrgent(b) && workDay(new Date(b.starts_at)) === editing)}
+          urgents={data.blocks.filter((b) => isUrgent(b) && workDay(new Date(b.starts_at)) === editing)}
+          appts={data.appointments.filter((a) => a.status === 'booked')}
           onClose={() => setEditing(null)}
           onSaved={(m) => { setEditing(null); flash(m); load(); }}
         />
@@ -818,8 +814,8 @@ function Switch({ checked, onChange, label }: { checked: boolean; onChange: (v: 
   );
 }
 
-function DayHoursSheet({ date, open, night, breaks, onClose, onSaved }: {
-  date: string; open: OpenDay | null; night: Block | null; breaks: Block[]; onClose: () => void; onSaved: (m: string) => void;
+function DayHoursSheet({ date, open, night, breaks, urgents, appts, onClose, onSaved }: {
+  date: string; open: OpenDay | null; night: Block | null; breaks: Block[]; urgents: Block[]; appts: AppointmentFull[]; onClose: () => void; onSaved: (m: string) => void;
 }) {
   const remembered = (() => {
     try { return JSON.parse(localStorage.getItem('eb-hours') || 'null') as { start: string; end: string } | null; } catch { return null; }
@@ -837,6 +833,35 @@ function DayHoursSheet({ date, open, night, breaks, onClose, onSaved }: {
   const overnight = isOvernight(startT, endT);
   const pos = (t: string) => toMin(t) + (overnight && t < startT ? 24 * 60 : 0);
 
+  // ----- Onglet « Urgent » -----
+  const [tab, setTab] = useState<'horaires' | 'urgent'>('horaires');
+  const span = (t: string) => { const start = nightInstant(date, t); return { start, end: new Date(start.getTime() + URGENT.durationMin * 60_000) }; };
+  const apptAt = (t: string) => { const u = span(t); return appts.find((a) => overlaps(u, { start: new Date(a.starts_at), end: new Date(a.ends_at) })); };
+  const urgentTime = (b: Block) => parisHM(new Date(b.starts_at));
+  // Créneaux déjà réservés : affichés, mais plus modifiables (le RDV se gère dans le planning).
+  const takenUrgents = urgents.filter((b) => apptAt(urgentTime(b)));
+  const freeUrgents = urgents.filter((b) => !apptAt(urgentTime(b)));
+  const [urgentList, setUrgentList] = useState<{ id?: number; time: string }[]>(freeUrgents.map((b) => ({ id: b.id, time: urgentTime(b) })));
+  const closing = !!open && !working; // fermer la journée retire ses créneaux urgents
+
+  /** Problème avec un créneau urgent (RDV, pause, autre créneau, heure passée), ou null. */
+  function urgentProblem(time: string, others: string[]): string | null {
+    if (!time) return 'Choisis une heure pour chaque créneau urgent.';
+    const u = span(time);
+    if (u.start <= new Date()) return `${time} est déjà passé.`;
+    if (apptAt(time)) return `Tu as déjà un RDV à ${time}.`;
+    if (others.some((t) => t && overlaps(u, span(t)))) return `Deux créneaux urgents se chevauchent à ${time}.`;
+    if (working && list.some((b) => b.start && b.end && overlaps(u, { start: nightInstant(date, b.start), end: nightInstant(date, b.end) }))) return `Il y a une pause à ${time}.`;
+    return null;
+  }
+  function addUrgent() {
+    // Heure proposée : la première possible à partir de la fin de la journée.
+    const times = urgentList.map((u) => u.time);
+    let t = endT && endT !== '23:59' ? endT : '20:00';
+    for (let i = 0; i < 48 && urgentProblem(t, times); i++) t = parisHM(span(t).end);
+    setUrgentList([...urgentList, { time: t }]);
+  }
+
   const updateBreak = (i: number, k: 'start' | 'end', v: string) => setList(list.map((b, j) => (j === i ? { ...b, [k]: v } : b)));
 
   async function save() {
@@ -845,6 +870,15 @@ function DayHoursSheet({ date, open, night, breaks, onClose, onSaved }: {
     for (const b of list) {
       if (pos(b.end) <= pos(b.start)) { setError('Une pause a une fin avant son début.'); return; }
       if (working && (pos(b.start) < pos(startT) || pos(b.end) > pos(endT))) { setError('Une pause est en dehors des horaires de la journée.'); return; }
+    }
+    const isKept = (u: { id?: number; time: string }) => freeUrgents.some((b) => b.id === u.id && urgentTime(b) === u.time);
+    if (!closing) {
+      for (const [i, u] of urgentList.entries()) {
+        // Un créneau déjà en ligne et passé entre-temps ne bloque pas l'enregistrement.
+        if (isKept(u) && span(u.time).start <= new Date()) continue;
+        const problem = urgentProblem(u.time, urgentList.filter((_, j) => j !== i).map((x) => x.time));
+        if (problem) { setTab('urgent'); setError(problem); return; }
+      }
     }
     setBusy(true);
     try {
@@ -866,7 +900,14 @@ function DayHoursSheet({ date, open, night, breaks, onClose, onSaved }: {
           if (!unchanged) await api('/api/admin/blocks', 'POST', { date: pos(b.start) >= 24 * 60 ? addDays(date, 1) : date, start: b.start, end: b.end, label: 'Pause' });
         }
       }
-      onSaved(working ? 'Horaires enregistrés' : 'Journée fermée');
+      if (!closing) {
+        const removed = freeUrgents.filter((b) => !urgentList.some((u) => u.id === b.id && isKept(u)));
+        for (const b of removed) await api(`/api/admin/blocks?id=${b.id}`, 'DELETE');
+        for (const u of urgentList) {
+          if (!isKept(u)) await api('/api/admin/urgent', 'POST', { date: parisDay(span(u.time).start), time: u.time });
+        }
+      }
+      onSaved(closing ? 'Journée fermée' : tab === 'urgent' ? 'Créneaux urgents enregistrés' : 'Horaires enregistrés');
     } catch (e) {
       setError((e as Error).message);
       setBusy(false);
@@ -887,7 +928,46 @@ function DayHoursSheet({ date, open, night, breaks, onClose, onSaved }: {
         </div>
         <p className="muted small" style={{ margin: 0, textAlign: 'center' }}>{cap(frenchDate(date))}</p>
 
-        <div className="card stack" style={{ gap: 0, padding: 0 }}>
+        <div className="tabs" style={{ gridTemplateColumns: 'repeat(2, minmax(0, 1fr))' }}>
+          <button type="button" className={`tab ${tab === 'horaires' ? 'active' : ''}`} aria-pressed={tab === 'horaires'} onClick={() => setTab('horaires')}>Horaires</button>
+          <button type="button" className={`tab ${tab === 'urgent' ? 'active' : ''}`} aria-pressed={tab === 'urgent'} onClick={() => setTab('urgent')}>
+            Coupe urgente{urgents.length ? ` (${urgents.length})` : ''}
+          </button>
+        </div>
+
+        {tab === 'urgent' && (closing ? (
+          <p className="small muted" style={{ margin: 0, lineHeight: 1.5 }}>Tu es en train de fermer cette journée : ses créneaux urgents libres seront retirés.</p>
+        ) : (
+          <>
+            <p className="small muted" style={{ margin: 0, lineHeight: 1.5 }}>{URGENT.price} €, {URGENT.durationMin} min. Réservable sur le site dès que tu enregistres, même en dehors de tes horaires.</p>
+            <div className="card stack" style={{ gap: 0, padding: 0 }}>
+              {takenUrgents.map((b) => (
+                <div key={b.id} className="row between" style={{ padding: '14px 16px', borderBottom: '1px solid var(--border)' }}>
+                  <span>{urgentTime(b)}</span>
+                  <span className="muted small">Réservé · {apptAt(urgentTime(b))!.clients.first_name}</span>
+                </div>
+              ))}
+              {urgentList.map((u, i) => (
+                <div key={i} className="row between" style={{ padding: '12px 16px', borderBottom: '1px solid var(--border)' }}>
+                  <span className="row" style={{ gap: 8 }}>
+                    <button type="button" aria-label="Supprimer le créneau urgent" onClick={() => setUrgentList(urgentList.filter((_, j) => j !== i))}
+                      style={{ width: 28, height: 28, borderRadius: 14, border: 0, background: '#FF453A', color: '#FFF', fontSize: 18, lineHeight: '28px', cursor: 'pointer' }}>−</button>
+                    Coupe urgente
+                  </span>
+                  <input className="input" style={{ width: 104, textAlign: 'center' }} type="time" step={300} aria-label="Heure du créneau urgent" value={u.time}
+                    onChange={(e) => setUrgentList(urgentList.map((x, j) => (j === i ? { ...x, time: e.target.value } : x)))} />
+                </div>
+              ))}
+              <button type="button" className="row" onClick={addUrgent}
+                style={{ padding: '14px 16px', background: 'none', border: 0, color: 'var(--text)', cursor: 'pointer', font: 'inherit' }}>
+                <span style={{ width: 28, height: 28, borderRadius: 14, background: '#4C8DFF', color: '#FFF', fontSize: 20, lineHeight: '28px', textAlign: 'center' }} aria-hidden="true">+</span>
+                Ajouter un créneau urgent
+              </button>
+            </div>
+          </>
+        ))}
+
+        {tab === 'horaires' && <div className="card stack" style={{ gap: 0, padding: 0 }}>
           <div className="row between" style={{ padding: '14px 16px', borderBottom: '1px solid var(--border)' }}>
             <span>Jour travaillé</span>
             <Switch checked={working} onChange={setWorking} label="Jour travaillé" />
@@ -930,8 +1010,8 @@ function DayHoursSheet({ date, open, night, breaks, onClose, onSaved }: {
               </button>
             </>
           )}
-        </div>
-        {!working && open && <p className="small muted" style={{ margin: 0 }}>Les RDV déjà pris ce jour-là restent dans ton planning.</p>}
+        </div>}
+        {tab === 'horaires' && !working && open && <p className="small muted" style={{ margin: 0 }}>Les RDV déjà pris ce jour-là restent dans ton planning.</p>}
         {error && <p className="error" style={{ margin: 0 }}>{error}</p>}
       </div>
     </div>

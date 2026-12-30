@@ -26,16 +26,12 @@ export async function urgentOpenings(now = new Date()): Promise<{ date: string; 
 
 /** Prestation « Coupe urgente » en base (créée la première fois, « inactive » pour rester hors de la liste normale). */
 export async function urgentService(): Promise<Service> {
-  const load = async () => {
-    const { data, error } = await db().from('services').select('*').eq('name', URGENT.name).order('id').limit(1);
-    if (error) throw error;
-    return data[0] as Service | undefined;
-  };
-  const found = await load();
-  if (found) return found;
-  const { error } = await db().from('services').insert({
+  const found = await db().from('services').select('*').eq('name', URGENT.name).order('id').limit(1);
+  if (found.error) throw found.error;
+  if (found.data[0]) return found.data[0] as Service;
+  const { data, error } = await db().from('services').insert({
     name: URGENT.name, duration_min: URGENT.durationMin, price_eur: URGENT.price, position: 110, active: false,
-  });
+  }).select().single();
   if (error) throw error;
-  return (await load())!;
+  return data as Service;
 }
