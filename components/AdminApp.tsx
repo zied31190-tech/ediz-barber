@@ -924,11 +924,44 @@ function DayHoursSheet({ date, open, night, breaks, onClose, onSaved }: {
 }
 
 // ---------- Onglet Clients ----------
+function AddClientSheet({ onClose, onDone }: { onClose: () => void; onDone: () => void }) {
+  const [f, setF] = useState({ firstName: '', lastName: '', phone: '', email: '' });
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const set = (k: keyof typeof f) => (e: React.ChangeEvent<HTMLInputElement>) => setF({ ...f, [k]: e.target.value });
+
+  async function submit(e: React.FormEvent) {
+    e.preventDefault();
+    setBusy(true); setError(null);
+    try {
+      await api('/api/admin/clients', 'POST', f);
+      onDone();
+    } catch (err) { setError((err as Error).message); setBusy(false); }
+  }
+
+  return (
+    <Sheet onClose={onClose}>
+      <h2 style={{ margin: 0 }}>Nouveau client</h2>
+      <form onSubmit={submit} className="stack">
+        <div className="grid2">
+          <label className="field">Prénom<input className="input" required maxLength={60} autoComplete="off" value={f.firstName} onChange={set('firstName')} /></label>
+          <label className="field">Nom (facultatif)<input className="input" maxLength={60} autoComplete="off" value={f.lastName} onChange={set('lastName')} /></label>
+        </div>
+        <label className="field">Téléphone (facultatif)<input className="input" type="tel" autoComplete="off" value={f.phone} onChange={set('phone')} /></label>
+        <label className="field">Mail (facultatif, pour les rappels)<input className="input" type="email" autoComplete="off" value={f.email} onChange={set('email')} /></label>
+        {error && <p className="error" role="alert" style={{ margin: 0 }}>{error}</p>}
+        <button className="btn btn-primary" disabled={busy}>{busy ? 'Ajout…' : 'Ajouter le client'}</button>
+      </form>
+    </Sheet>
+  );
+}
+
 function ClientsTab({ flash }: { flash: (m: string) => void }) {
   const [q, setQ] = useState('');
   const [onlyBanned, setOnlyBanned] = useState(false);
   const [list, setList] = useState<ClientRow[] | null>(null);
   const [total, setTotal] = useState<number | null>(null);
+  const [adding, setAdding] = useState(false);
 
   const load = useCallback(() => {
     api(`/api/admin/clients?q=${encodeURIComponent(q)}${onlyBanned ? '&banned=1' : ''}`).then((r) => { setList(r.clients); setTotal(r.total ?? null); }).catch(() => {});
@@ -941,6 +974,7 @@ function ClientsTab({ flash }: { flash: (m: string) => void }) {
         <h1 style={{ margin: 0, fontSize: 22 }}>Clients</h1>
         {total !== null && <span className="muted small">{total} client{total > 1 ? 's' : ''} au total</span>}
       </div>
+      <button className="btn btn-primary" onClick={() => setAdding(true)}>+ Nouveau client</button>
       <input className="input" placeholder="Rechercher (nom, téléphone, mail)" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Rechercher un client" />
       <label className="check"><input type="checkbox" checked={onlyBanned} onChange={(e) => setOnlyBanned(e.target.checked)} /> Seulement les clients bloqués</label>
       {list === null && <p className="muted">Chargement…</p>}
@@ -962,6 +996,13 @@ function ClientsTab({ flash }: { flash: (m: string) => void }) {
           </div>
         ))}
       </div>
+      {adding && (
+        <AddClientSheet onClose={() => setAdding(false)} onDone={() => {
+          // Recherche et filtre remis à zéro : le nouveau client apparaît en haut de la liste.
+          setAdding(false); setQ(''); setOnlyBanned(false); flash('Client ajouté');
+          if (!q && !onlyBanned) load(); // sinon la remise à zéro recharge déjà la liste
+        }} />
+      )}
     </>
   );
 }

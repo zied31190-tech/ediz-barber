@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import { db } from '@/lib/supabase';
 import { denyIfNotAdmin, readJson } from '@/lib/admin-api';
 import { NO_NAME } from '@/lib/booking';
+import { cleanName, normalizeEmail, normalizePhone } from '@/lib/validate';
 
 export const dynamic = 'force-dynamic';
 
@@ -30,6 +31,45 @@ export async function GET(req: Request) {
     };
   });
   return NextResponse.json({ clients, total: countError ? null : count });
+}
+
+// POST { firstName, lastName?, phone?, email? } : créer un client à la main (sans mot de passe, aucun mail envoyé).
+// S'il crée son compte plus tard avec le même téléphone ou mail, le compte est rattaché à cette fiche.
+export async function POST(req: Request) {
+  const denied = await denyIfNotAdmin();
+  if (denied) return denied;
+  const body = await readJson(req);
+  const bad = (error: string, status = 400) => NextResponse.json({ error }, { status });
+
+  const firstName = cleanName(String(body.firstName ?? ''));
+  const rawLast = String(body.lastName ?? '').trim();
+  const lastName = rawLast ? cleanName(rawLast) : '';
+  const rawPhone = String(body.phone ?? '').trim();
+  const rawEmail = String(body.email ?? '').trim();
+  const phone = rawPhone ? normalizePhone(rawPhone) : null;
+  const email = rawEmail ? normalizeEmail(rawEmail) : null;
+  if (!firstName) return bad('Indique au moins le prénom.');
+  if (lastName === null) return bad('Nom trop long.');
+  if (rawPhone && !phone) return bad('Numéro invalide.');
+  if (rawEmail && !email) return bad('Mail invalide.');
+  // « Pause » sans contact = la fiche partagée des RDV sans nom.
+  if (firstName === NO_NAME && !phone && !email) return bad('Ce prénom est réservé aux pauses.');
+
+  // Pas de doublon : on indique la fiche qui existe déjà au lieu de la modifier.
+  for (const [col, val, what] of [['phone', phone, 'Ce numéro'], ['email', email, 'Ce mail']] as const) {
+    if (!val) continue;
+    const { data, error } = await db().from('clients').select('first_name, last_name').eq(col, val).limit(1);
+    if (error) return bad('Erreur, réessaie dans un instant.', 500);
+    if (data[0]) return bad(`${what} est déjà dans tes clients : ${`${data[0].first_name} ${data[0].last_name}`.trim()}.`, 409);
+  }
+
+  const { error } = await db().from('clients').insert({ first_name: firstName, last_name: lastName, phone, email });
+  if (error) {
+    if (error.code === '23505') return bad('Ce numéro est déjà dans tes clients.', 409);
+    console.error(error);
+    return bad('Erreur, réessaie dans un instant.', 500);
+  }
+  return NextResponse.json({ ok: true });
 }
 
 // PATCH { id, banned } : bloquer / débloquer un client
