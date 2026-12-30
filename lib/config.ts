@@ -14,7 +14,4 @@ export const RULES = [
 // Prestations plus proposées en ligne (gardées en base : enlève le nom d'ici pour les remettre).
 export const HIDDEN_SERVICES = ['Teinture et coupe'];
 
-// Coupe urgente : affichée uniquement quand il n'y a plus aucun créneau libre.
-export const URGENT = { name: 'Coupe urgente', price: 25 };
-
 export const SITE_URL = (process.env.NEXT_PUBLIC_SITE_URL || 'http://localhost:3000').replace(/\/$/, '');

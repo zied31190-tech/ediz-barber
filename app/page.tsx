@@ -2,8 +2,9 @@ import { db, Service } from '@/lib/supabase';
 import { HIDDEN_SERVICES, SALON } from '@/lib/config';
 import { availability } from '@/lib/booking';
 import { nightOpenings } from '@/lib/night-booking';
+import { urgentOpenings, urgentService } from '@/lib/urgent-booking';
 import { NIGHT_EXTRA, NIGHT_SERVICES } from '@/lib/night';
-import { frenchDate, shortHour } from '@/lib/time';
+import { frenchDate, shortDay, shortHour } from '@/lib/time';
 import { LogoHeader, InstagramIcon } from '@/components/Logo';
 
 export const dynamic = 'force-dynamic';
@@ -17,16 +18,20 @@ function duration(min: number): string {
 
 // Page d'accueil : nocturne à venir (s'il y en a une) + liste des prestations
 export default async function Home() {
-  const [{ data }, allNights] = await Promise.all([
+  const [{ data }, allNights, urgentDays] = await Promise.all([
     db().from('services').select('*').eq('active', true).order('position'),
     nightOpenings().catch((e) => { console.error('Nocturnes', e); return []; }),
+    urgentOpenings().catch((e) => { console.error('Urgences', e); return []; }),
   ]);
   const services = ((data || []) as Service[]).filter((s) => !HIDDEN_SERVICES.includes(s.name));
   const nights = allNights.filter((n) => n.slots.length > 0);
 
-  // Avec une nocturne ouverte, on indique clairement ce qui est complet en journée.
+  const urgent = urgentDays.length ? await urgentService() : null;
+  const urgentCount = urgentDays.reduce((n, d) => n + d.slots.length, 0);
+
+  // Avec une nocturne ou une coupe urgente ouverte, on indique clairement ce qui est complet en journée.
   const full = new Set<number>();
-  if (nights.length) {
+  if (nights.length || urgent) {
     await Promise.all(services.map(async (s) => {
       const days = await availability(s);
       if (!days.some((d) => d.slots.length > 0)) full.add(s.id);
@@ -66,10 +71,26 @@ export default async function Home() {
         );
       })}
 
+      {urgent && (
+        <a href="/urgence" className="card stack urgent" style={{ color: 'var(--text)', textDecoration: 'none' }}>
+          <span className="row between">
+            <span className="display" style={{ fontWeight: 700, fontSize: 24 }}>{urgent.name}</span>
+            <span className="display urgent-price">{urgent.price_eur} €</span>
+          </span>
+          <span className="small" style={{ lineHeight: 1.5 }}>
+            {urgentCount === 1 ? 'Un créneau de dernière minute' : `${urgentCount} créneaux de dernière minute`} :{' '}
+            {urgentDays.map((d) => `${shortDay(d.date).dow}. ${shortDay(d.date).num} à ${d.slots.join(', ')}`).join(' · ')}
+          </span>
+          <span className="btn btn-primary">Réserver en urgence</span>
+        </a>
+      )}
+
       <div className="stack" style={{ gap: 8 }}>
-        <h1 style={{ margin: 0, fontSize: dayFull ? 30 : 32, lineHeight: 1.1 }}>{dayFull ? 'Complet en journée' : 'Réserve ta coupe'}</h1>
+        <h1 style={{ margin: 0, fontSize: dayFull ? 30 : 32, lineHeight: 1.1 }}>{dayFull ? (nights.length ? 'Complet en journée' : 'Complet au tarif normal') : 'Réserve ta coupe'}</h1>
         <p className="muted" style={{ margin: 0, lineHeight: 1.45 }}>
-          {dayFull
+          {dayFull && !nights.length
+            ? 'Il reste seulement la coupe urgente.'
+            : dayFull
             ? `Je n’ai plus de dispo, sauf pour la nocturne du ${frenchDate(nights[0].date).split(' ').slice(1).join(' ')}.`
             : 'Choisis ta prestation, puis ton créneau.'}
         </p>

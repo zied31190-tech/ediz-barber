@@ -1,3 +1,4 @@
+import { urgentSlots } from '../lib/urgent.ts';
 // Tests de la logique "sensible" : créneaux, rappels, annulation, fuseau horaire.
 // Lancer avec : npm test
 import { test } from 'node:test';
@@ -111,4 +112,16 @@ test('après minuit : bon jour, bon libellé, rappel la veille de la soirée', (
   assert.equal(dayLabel(d), 'nuit du 30 au 31 décembre');
   assert.equal(dayLabel(P('2027-01-01', '00:30')), 'nuit du 31 décembre au 1 janvier');
   assert.equal(eveReminderTime(d).toISOString(), P('2026-12-29', '21:00').toISOString());
+});
+
+test('coupe urgente : créneaux libres seulement, jusqu’à 15 min avant', () => {
+  const at = (d: string, t: string) => ({ start: P(d, t), end: new Date(P(d, t).getTime() + 30 * 60_000) });
+  const blocks = [at('2027-01-05', '18:00'), at('2027-01-04', '20:30'), at('2027-01-04', '12:00'), at('2027-01-05', '00:30')];
+  assert.deepEqual(urgentSlots(blocks, [], P('2027-01-04', '11:45')), [
+    { date: '2027-01-04', slots: ['12:00', '20:30', '00:30'] }, { date: '2027-01-05', slots: ['18:00'] },
+  ]);
+  // 12:00 trop proche, 20:30 déjà pris
+  assert.deepEqual(urgentSlots(blocks, [at('2027-01-04', '20:30')], P('2027-01-04', '11:46')), [
+    { date: '2027-01-04', slots: ['00:30'] }, { date: '2027-01-05', slots: ['18:00'] },
+  ]);
 });

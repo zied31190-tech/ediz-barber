@@ -1,5 +1,6 @@
 import { db, AppointmentFull } from '@/lib/supabase';
 import { icsEvent, icsWrap } from '@/lib/ics';
+import { URGENT } from '@/lib/urgent';
 import { createHash, timingSafeEqual } from 'node:crypto';
 
 export const dynamic = 'force-dynamic';
@@ -15,7 +16,7 @@ export async function GET(req: Request) {
   const since = new Date(Date.now() - 30 * 24 * 3600_000).toISOString();
   const [{ data: appts }, { data: blocks }] = await Promise.all([
     db().from('appointments').select('*, clients(*), services(*)').eq('status', 'booked').gte('starts_at', since),
-    db().from('blocks').select('*').gte('starts_at', since),
+    db().from('blocks').select('*').neq('label', URGENT.name).gte('starts_at', since),
   ]);
 
   const events = [

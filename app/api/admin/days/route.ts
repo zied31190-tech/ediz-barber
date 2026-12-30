@@ -2,8 +2,9 @@ import { NextResponse } from 'next/server';
 import { db } from '@/lib/supabase';
 import { denyIfNotAdmin, readJson } from '@/lib/admin-api';
 import { isDate, isTime } from '@/lib/validate';
-import { addDays, parisToDate } from '@/lib/time';
+import { addDays, parisToDate, workDayStart } from '@/lib/time';
 import { NIGHT_LABEL, splitNight } from '@/lib/night';
+import { URGENT } from '@/lib/urgent';
 
 /** Blocs « Nocturne » qui commencent ce jour-là, sauf `keep`. */
 async function removeNight(date: string, keep?: number) {
@@ -52,5 +53,8 @@ export async function DELETE(req: Request) {
   if (!isDate(date)) return NextResponse.json({ error: 'Date invalide' }, { status: 400 });
   await db().from('opening_days').delete().eq('day', date);
   await removeNight(date);
+  // Journée fermée : les créneaux urgents ne doivent plus être réservables.
+  await db().from('blocks').delete().eq('label', URGENT.name)
+    .gte('starts_at', workDayStart(date).toISOString()).lt('starts_at', workDayStart(addDays(date, 1)).toISOString());
   return NextResponse.json({ ok: true });
 }

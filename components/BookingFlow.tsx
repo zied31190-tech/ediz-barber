@@ -3,16 +3,19 @@
 import { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import type { Service } from '@/lib/supabase';
-import { RULES, SALON, URGENT } from '@/lib/config';
-import { frenchDate, shortDay } from '@/lib/time';
+import { RULES, SALON } from '@/lib/config';
+import { URGENT } from '@/lib/urgent';
+import { nightInstant } from '@/lib/night';
+import { dayLabel, frenchDate, shortDay } from '@/lib/time';
 import { BackIcon, InstagramIcon } from './Logo';
 import AccountLogin from './AccountLogin';
 
 type Day = { date: string; slots: string[] };
 type Me = { client: { firstName: string; lastName: string; phone: string | null; email: string | null } | null };
 
+// `urgent` : créneaux « Coupe urgente » ouverts dans l'admin. `urgentOpen` : il en reste au moins un.
 // Parcours de réservation : 1) jour + créneau  2) connexion (si besoin) + règles  -> page de confirmation
-export default function BookingFlow({ service }: { service: Service }) {
+export default function BookingFlow({ service, urgent = false, urgentOpen = false }: { service: Service; urgent?: boolean; urgentOpen?: boolean }) {
   const router = useRouter();
   const [days, setDays] = useState<Day[] | null>(null);
   const [date, setDate] = useState<string | null>(null);
@@ -25,12 +28,13 @@ export default function BookingFlow({ service }: { service: Service }) {
   const [sending, setSending] = useState(false);
 
   async function loadSlots() {
-    const res = await fetch(`/api/slots?service=${service.id}`, { cache: 'no-store' });
+    const res = await fetch(urgent ? '/api/urgence' : `/api/slots?service=${service.id}`, { cache: 'no-store' });
     const json = await res.json();
     const list: Day[] = json.days || [];
     setDays(list);
     const first = list.find((d) => d.slots.length > 0);
-    setDate((cur) => cur ?? first?.date ?? null);
+    // On garde le jour choisi s'il a encore des créneaux.
+    setDate((cur) => (list.some((d) => d.date === cur) ? cur : first?.date ?? null));
   }
 
   async function loadMe() {
@@ -59,7 +63,7 @@ export default function BookingFlow({ service }: { service: Service }) {
     const res = await fetch('/api/book', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ serviceId: service.id, date, time, accepted }),
+      body: JSON.stringify({ urgent, serviceId: service.id, date, time, accepted }),
     });
     const json = await res.json();
     setSending(false);
@@ -88,7 +92,7 @@ export default function BookingFlow({ service }: { service: Service }) {
       <div className="stack" style={{ gap: 2 }}>
         <h1 style={{ margin: 0, fontSize: 22 }}>{step === 1 ? 'Choisis ton créneau' : me?.client ? 'Confirme ton RDV' : 'Ton compte'}</h1>
         <span className="muted small">
-          {service.name} · {service.price_eur} €{step === 2 && date && time ? ` · ${frenchDate(date)} à ${time}` : ''}
+          {service.name} · {service.price_eur} €{step === 2 && date && time ? ` · ${urgent ? dayLabel(nightInstant(date, time)) : frenchDate(date)} à ${time}` : ''}
         </span>
       </div>
     </div>
@@ -98,13 +102,20 @@ export default function BookingFlow({ service }: { service: Service }) {
     return (
       <main className="page">
         {header}
+        {urgent && (
+          <div className="card urgent small" style={{ lineHeight: 1.5 }}>
+            <strong>Tarif urgent : {service.price_eur} €.</strong> Créneaux de dernière minute, coupe uniquement.
+          </div>
+        )}
         {days === null && <p className="muted">Chargement…</p>}
         {/* Aucune journée ouverte, ou toutes les journées ouvertes sont complètes */}
         {days !== null && !days.some((d) => d.slots.length > 0) && (
           <div className="card stack">
-            <strong className="display" style={{ fontSize: 18 }}>Pas de dispo pour le moment</strong>
+            <strong className="display" style={{ fontSize: 18 }}>{urgent ? 'Plus de créneau urgent' : 'Pas de dispo pour le moment'}</strong>
             <span className="muted small" style={{ lineHeight: 1.5 }}>
-              {days.length === 0
+              {urgent
+                ? 'Il n’y en a pas d’autre pour l’instant.'
+                : days.length === 0
                 ? 'Les prochains créneaux sont ouverts au fur et à mesure.'
                 : 'Toutes les journées ouvertes sont complètes.'}{' '}
               Repasse un peu plus tard, ou écris-moi sur Instagram pour savoir quand j’ouvre les prochains jours.
@@ -112,17 +123,21 @@ export default function BookingFlow({ service }: { service: Service }) {
             <a href="/" className="btn btn-ghost">Retour à l’accueil</a>
           </div>
         )}
-        {/* Coupe urgente : seulement quand il n'y a plus aucune dispo, à voir directement sur Instagram */}
-        {days !== null && !days.some((d) => d.slots.length > 0) && (
+        {/* Coupe urgente : seulement quand il n'y a plus aucune dispo. En ligne si un créneau urgent est ouvert, sinon sur Instagram */}
+        {!urgent && days !== null && !days.some((d) => d.slots.length > 0) && (
           <div className="card stack urgent">
             <div className="row between">
               <strong className="display" style={{ fontSize: 20 }}>{URGENT.name}</strong>
               <span className="display urgent-price">{URGENT.price} €</span>
             </div>
             <span className="small" style={{ lineHeight: 1.5 }}>
-              Pas eu le temps de réserver et besoin d’une coupe en dernière minute ? Écris-moi directement sur Instagram, on voit ensemble si je peux te prendre.
+              {urgentOpen
+                ? 'Il reste un créneau de dernière minute, tu peux le réserver tout de suite.'
+                : 'Pas eu le temps de réserver et besoin d’une coupe en dernière minute ? Écris-moi directement sur Instagram, on voit ensemble si je peux te prendre.'}
             </span>
-            <a href={SALON.instagramUrl} className="btn btn-primary" style={{ gap: 10 }}><InstagramIcon /> Demander une coupe urgente</a>
+            {urgentOpen
+              ? <a href="/urgence" className="btn btn-primary">Voir les créneaux urgents</a>
+              : <a href={SALON.instagramUrl} className="btn btn-primary" style={{ gap: 10 }}><InstagramIcon /> Demander une coupe urgente</a>}
           </div>
         )}
         {days && days.some((d) => d.slots.length > 0) && (
@@ -192,7 +207,7 @@ export default function BookingFlow({ service }: { service: Service }) {
           </div>
           <label className="check">
             <input type="checkbox" checked={accepted} onChange={(e) => setAccepted(e.target.checked)} />
-            J&apos;ai lu et j&apos;accepte ces règles.
+            {urgent ? `J’ai lu ces règles et j’accepte le tarif urgent de ${service.price_eur} €.` : 'J’ai lu et j’accepte ces règles.'}
           </label>
 
           {error && (

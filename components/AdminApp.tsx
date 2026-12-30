@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import type { AppointmentFull, Service } from '@/lib/supabase';
 import { addDays, dayLabel, frenchDate, isAfterMidnight, parisDay, parisHM, parisToDate, shortDay, workDay } from '@/lib/time';
 import { NIGHT_LABEL, NIGHT_SERVICES, NIGHT_START, isOvernight, nightInstant, nightService } from '@/lib/night';
+import { URGENT } from '@/lib/urgent';
 
 // ---------- Types et petits utilitaires ----------
 type Block = { id: number; starts_at: string; ends_at: string; label: string };
@@ -28,6 +29,8 @@ const cap = (s: string) => s[0].toUpperCase() + s.slice(1);
 /** RDV ajouté à la main sans nom ni contact (affiché « Pause ») : il bloque le créneau mais ne compte ni comme RDV ni dans l'argent. */
 const isPause = (a: AppointmentFull) =>
   ['Pause', 'Sans nom'].includes(a.clients.first_name) && !a.clients.phone && !a.clients.email;
+/** Créneau « Coupe urgente » ouvert à la main (réservable en ligne). */
+const isUrgent = (b: Block) => b.label === URGENT.name;
 /** Couleur d'un RDV dans le planning : blanc = RDV, bleu clair = « Pause », rouge = lapin. */
 const apptClass = (a: AppointmentFull) => (a.status === 'no_show' ? 'tl-noshow' : isPause(a) ? 'tl-pauserdv' : 'tl-rdv');
 const toMin = (t: string) => Number(t.slice(0, 2)) * 60 + Number(t.slice(3, 5));
@@ -256,10 +259,11 @@ export default function AdminApp({ version, siteUrl, calendarUrl, vapidKey }: { 
         <Sheet onClose={() => setSelectedBlock(null)}>
           <h2 style={{ margin: 0 }}>{selectedBlock.label}</h2>
           <p className="muted" style={{ margin: 0 }}>{parisHM(new Date(selectedBlock.starts_at))} – {parisHM(new Date(selectedBlock.ends_at))}</p>
+          {isUrgent(selectedBlock) && <p className="small" style={{ margin: 0 }}>Libre · {URGENT.price} € · réservable sur le site</p>}
           <button className="btn btn-danger" onClick={async () => {
             await api(`/api/admin/blocks?id=${selectedBlock.id}`, 'DELETE');
-            setSelectedBlock(null); flash('Pause supprimée'); refresh();
-          }}>Supprimer la pause</button>
+            setSelectedBlock(null); flash(isUrgent(selectedBlock) ? 'Créneau urgent retiré' : 'Pause supprimée'); refresh();
+          }}>{isUrgent(selectedBlock) ? 'Retirer ce créneau' : 'Supprimer la pause'}</button>
         </Sheet>
       )}
       {adding && agenda && (
@@ -298,10 +302,12 @@ type Row =
 /** RDV, pauses et créneaux libres (par tranches de 30 min) d'une journée, dans l'ordre. */
 function dayRows(date: string, agenda: Agenda): { open: OpenDay | null; rows: Row[] } {
   const open = agenda.days.find((d) => d.day === date);
+  // Créneau urgent réservé : on affiche le RDV, plus le créneau.
+  const taken = (b: Block) => agenda.appointments.some((a) => new Date(a.starts_at) < new Date(b.ends_at) && new Date(b.starts_at) < new Date(a.ends_at));
   const events: Row[] = [
     ...agenda.appointments.filter((a) => workDay(new Date(a.starts_at)) === date)
       .map((a) => ({ kind: 'appt' as const, start: new Date(a.starts_at), end: new Date(a.ends_at), appt: a })),
-    ...agenda.blocks.filter((b) => b.label !== NIGHT_LABEL && workDay(new Date(b.starts_at)) === date)
+    ...agenda.blocks.filter((b) => b.label !== NIGHT_LABEL && workDay(new Date(b.starts_at)) === date && !(isUrgent(b) && taken(b)))
       .map((b) => ({ kind: 'block' as const, start: new Date(b.starts_at), end: new Date(b.ends_at), block: b })),
   ].sort((a, b) => a.start.getTime() - b.start.getTime());
   if (!open) return { open: null, rows: events };
@@ -351,10 +357,10 @@ function DayView({ date, agenda, sel, onAppt, onBlock, onFree }: {
             </button>
           )}
           {r.kind === 'block' && (
-            <button className="tl-box tl-pause" onClick={() => onBlock(r.block)}>
+            <button className={`tl-box ${isUrgent(r.block) ? 'tl-urgent' : 'tl-pause'}`} onClick={() => onBlock(r.block)}>
               <span className="stack" style={{ gap: 2 }}>
                 <span style={{ fontSize: 12, opacity: 0.8 }}>{parisHM(r.start)} – {parisHM(r.end)}</span>
-                <span style={{ fontWeight: 600 }}>{r.block.label}</span>
+                <span style={{ fontWeight: 600 }}>{r.block.label}{isUrgent(r.block) ? ` · ${URGENT.price} € · libre` : ''}</span>
               </span>
             </button>
           )}
@@ -449,8 +455,8 @@ function ThreeDayView({ dates, agenda, sel, onAppt, onBlock, onFree, onDay }: {
                   }
                   if (r.kind === 'block') {
                     return (
-                      <button key={i} className="tl-box tl-pause" style={pos} onClick={() => onBlock(r.block)}>
-                        <span style={{ whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{r.block.label}</span>
+                      <button key={i} className={`tl-box ${isUrgent(r.block) ? 'tl-urgent' : 'tl-pause'}`} style={pos} onClick={() => onBlock(r.block)}>
+                        <span style={{ whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{isUrgent(r.block) ? 'Urgent' : r.block.label}</span>
                       </button>
                     );
                   }
@@ -627,7 +633,7 @@ function ApptSheet({ appt, onClose, onDone }: { appt: AppointmentFull; onClose: 
 function AddSheet({ services, nights, date, time, onClose, onDone }: {
   services: Service[]; nights: Block[]; date: string; time: string | null; onClose: () => void; onDone: (m: string) => void;
 }) {
-  const [mode, setMode] = useState<'rdv' | 'pause'>('rdv');
+  const [mode, setMode] = useState<'rdv' | 'urgent' | 'pause'>('rdv');
   // Pendant une nocturne, on propose d'office la coupe au tarif nocturne.
   function firstService(d: string, t: string): number {
     const at = parisToDate(d, t);
@@ -648,6 +654,9 @@ function AddSheet({ services, nights, date, time, onClose, onDone }: {
       if (mode === 'rdv') {
         await api('/api/admin/appointments', 'POST', { ...f, serviceId: Number(f.serviceId) });
         onDone('RDV ajouté');
+      } else if (mode === 'urgent') {
+        await api('/api/admin/urgent', 'POST', { date: f.date, time: f.time });
+        onDone('Créneau urgent en ligne');
       } else {
         await api('/api/admin/blocks', 'POST', { date: f.date, start: f.time, end: f.end, label: f.label });
         onDone('Pause ajoutée');
@@ -657,16 +666,22 @@ function AddSheet({ services, nights, date, time, onClose, onDone }: {
 
   return (
     <Sheet onClose={onClose}>
-      <div className="tabs" style={{ gridTemplateColumns: 'repeat(2, minmax(0, 1fr))' }}>
+      <div className="tabs" style={{ gridTemplateColumns: 'repeat(3, minmax(0, 1fr))' }}>
         <button type="button" className={`tab ${mode === 'rdv' ? 'active' : ''}`} onClick={() => setMode('rdv')}>RDV</button>
+        <button type="button" className={`tab ${mode === 'urgent' ? 'active' : ''}`} onClick={() => setMode('urgent')}>Urgent</button>
         <button type="button" className={`tab ${mode === 'pause' ? 'active' : ''}`} onClick={() => setMode('pause')}>Pause</button>
       </div>
       <form onSubmit={submit} className="stack">
         <div className="grid2">
           <label className="field">Date<input className="input" type="date" required value={f.date} onChange={set('date')} /></label>
-          <label className="field">{mode === 'rdv' ? 'Heure' : 'Début'}<input className="input" type="time" step={300} required value={f.time} onChange={set('time')} /></label>
+          <label className="field">{mode === 'pause' ? 'Début' : 'Heure'}<input className="input" type="time" step={300} required value={f.time} onChange={set('time')} /></label>
         </div>
-        {mode === 'pause' ? (
+        {mode === 'urgent' ? (
+          <p className="small" style={{ margin: 0, lineHeight: 1.5 }}>
+            <strong>{URGENT.name} : {URGENT.price} €, {URGENT.durationMin} min.</strong><br />
+            <span className="muted">Le créneau apparaît tout de suite sur le site, même en dehors de tes horaires. Le premier qui réserve le prend.</span>
+          </p>
+        ) : mode === 'pause' ? (
           <div className="grid2">
             <label className="field">Fin<input className="input" type="time" step={300} required value={f.end} onChange={set('end')} /></label>
             <label className="field">Libellé<input className="input" value={f.label} onChange={set('label')} /></label>
@@ -687,7 +702,7 @@ function AddSheet({ services, nights, date, time, onClose, onDone }: {
           </>
         )}
         {error && <p className="error" style={{ margin: 0 }}>{error}</p>}
-        <button className="btn btn-primary" disabled={busy}>{mode === 'rdv' ? 'Ajouter le RDV' : 'Ajouter la pause'}</button>
+        <button className="btn btn-primary" disabled={busy}>{mode === 'rdv' ? 'Ajouter le RDV' : mode === 'urgent' ? 'Mettre le créneau en ligne' : 'Ajouter la pause'}</button>
       </form>
     </Sheet>
   );
@@ -775,7 +790,7 @@ function HoursTab({ flash }: { flash: (m: string) => void }) {
           date={editing}
           open={data.days.find((o) => o.day === editing) || null}
           night={nightOf(editing)}
-          breaks={data.blocks.filter((b) => b.label !== NIGHT_LABEL && workDay(new Date(b.starts_at)) === editing)}
+          breaks={data.blocks.filter((b) => b.label !== NIGHT_LABEL && !isUrgent(b) && workDay(new Date(b.starts_at)) === editing)}
           onClose={() => setEditing(null)}
           onSaved={(m) => { setEditing(null); flash(m); load(); }}
         />

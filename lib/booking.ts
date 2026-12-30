@@ -7,6 +7,8 @@ import { sendMail } from './mail';
 import { notifyAdmin } from './push';
 import { nightInstant, nightService } from './night.ts';
 import { nightOpenings } from './night-booking';
+import { URGENT } from './urgent.ts';
+import { urgentOpenings } from './urgent-booking';
 import { HIDDEN_SERVICES } from './config';
 
 export type DayAvailability = { date: string; slots: string[] };
@@ -142,7 +144,7 @@ async function insertAppointment(opts: {
 async function getService(id: unknown): Promise<Service | null> {
   const { data } = await db().from('services').select('*').eq('id', Number(id)).maybeSingle();
   const s = data as Service | null;
-  return s && (s.active || nightService(s.name)) ? s : null;
+  return s && (s.active || nightService(s.name) || s.name === URGENT.name) ? s : null;
 }
 
 /** Réservation faite par un client connecté sur le site (ses infos viennent de son compte). */
@@ -155,8 +157,9 @@ export async function bookOnline(client: Client, body: Record<string, unknown>):
 
   const service = await getService(body.serviceId);
   const night = body.night === true;
-  // Une prestation nocturne ne se réserve que pendant une nocturne, et inversement.
-  if (!service || !!nightService(service.name) !== night || HIDDEN_SERVICES.includes(service.name)) {
+  const urgent = body.urgent === true;
+  // Une prestation nocturne ne se réserve que pendant une nocturne, et inversement. Pareil pour la coupe urgente.
+  if (!service || !!nightService(service.name) !== night || (service.name === URGENT.name) !== urgent || HIDDEN_SERVICES.includes(service.name)) {
     return { ok: false, status: 400, error: 'Prestation introuvable.' };
   }
 
@@ -165,13 +168,13 @@ export async function bookOnline(client: Client, body: Record<string, unknown>):
   }
 
   // On recalcule les créneaux côté serveur : on ne fait jamais confiance à ce que le navigateur envoie.
-  const days: DayAvailability[] = night ? await nightOpenings() : await availability(service);
+  const days: DayAvailability[] = urgent ? await urgentOpenings() : night ? await nightOpenings() : await availability(service);
   const day = days.find((d) => d.date === body.date);
   if (!day || !day.slots.includes(body.time as string)) {
     return { ok: false, status: 409, error: 'Ce créneau n’est plus disponible. Choisis-en un autre.' };
   }
 
-  const start = night ? nightInstant(body.date, body.time) : parisToDate(body.date, body.time);
+  const start = night || urgent ? nightInstant(body.date, body.time) : parisToDate(body.date, body.time);
   return insertAppointment({ client, service, start, byAdmin: false });
 }
 
