@@ -93,6 +93,9 @@ label.field { display: flex; flex-direction: column; gap: 6px; font-size: 13px; 
 .sheet-bg { position: fixed; inset: 0; background: rgba(0,0,0,0.6); display: flex; align-items: flex-end; justify-content: center; z-index: 10; }
 .sheet { width: 100%; max-width: 520px; max-height: 90dvh; overflow-y: auto; background: var(--surface-2); border-radius: 20px 20px 0 0; padding: 20px 18px calc(24px + env(safe-area-inset-bottom)); display: flex; flex-direction: column; gap: 14px; }
 .grid2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+/* iPhone : sans ça, les champs date et heure débordent l'un sur l'autre. */
+.grid2 > .field { min-width: 0; }
+.grid2 .input[type='date'], .grid2 .input[type='time'] { -webkit-appearance: none; appearance: none; min-width: 0; max-width: 100%; }
 .week { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 4px; }
 .week-col { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
 .week-head { text-align: center; font-size: 12px; color: var(--muted); padding: 6px 0; border-radius: 8px; background: none; border: 0; cursor: pointer; }

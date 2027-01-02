@@ -635,16 +635,20 @@ function ApptSheet({ appt, onClose, onDone }: { appt: AppointmentFull; onClose: 
 function AddSheet({ services, nights, date, time, onClose, onDone }: {
   services: Service[]; nights: Block[]; date: string; time: string | null; onClose: () => void; onDone: (m: string) => void;
 }) {
-  const [mode, setMode] = useState<'rdv' | 'pause'>('rdv');
+  // Case libre touchée dans le planning : on ouvre d'abord l'onglet Pause. Bouton + : l'onglet RDV.
+  const [mode, setMode] = useState<'rdv' | 'pause'>(time ? 'pause' : 'rdv');
   // Pendant une nocturne, on propose d'office la coupe au tarif nocturne.
   function firstService(d: string, t: string): number {
     const at = parisToDate(d, t);
     const inNight = nights.some((n) => at >= new Date(n.starts_at) && at < new Date(n.ends_at));
     return (services.find((s) => !!nightService(s.name) === inNight) ?? services[0])?.id ?? 0;
   }
-  // Fin de pause par défaut : 1 h après le début
-  const plusHour = (t: string) => `${String((Number(t.slice(0, 2)) + 1) % 24).padStart(2, '0')}:${t.slice(3, 5)}`;
-  const [f, setF] = useState({ serviceId: firstService(date, time ?? '14:00'), date, time: time ?? '14:00', end: plusHour(time ?? '14:00'), label: 'Pause', firstName: '', lastName: '', phone: '', email: '' });
+  // Fin de pause par défaut : 30 min (une case) si on a touché une case libre, sinon 1 h.
+  const plusMin = (t: string, min: number) => {
+    const m = (Number(t.slice(0, 2)) * 60 + Number(t.slice(3, 5)) + min) % 1440;
+    return `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`;
+  };
+  const [f, setF] = useState({ serviceId: firstService(date, time ?? '14:00'), date, time: time ?? '14:00', end: plusMin(time ?? '14:00', time ? 30 : 60), label: 'Pause', firstName: '', lastName: '', phone: '', email: '' });
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const set = (k: keyof typeof f) => (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>) => setF({ ...f, [k]: e.target.value });
@@ -666,8 +670,8 @@ function AddSheet({ services, nights, date, time, onClose, onDone }: {
   return (
     <Sheet onClose={onClose}>
       <div className="tabs" style={{ gridTemplateColumns: 'repeat(2, minmax(0, 1fr))' }}>
-        <button type="button" className={`tab ${mode === 'rdv' ? 'active' : ''}`} onClick={() => setMode('rdv')}>RDV</button>
         <button type="button" className={`tab ${mode === 'pause' ? 'active' : ''}`} onClick={() => setMode('pause')}>Pause</button>
+        <button type="button" className={`tab ${mode === 'rdv' ? 'active' : ''}`} onClick={() => setMode('rdv')}>RDV</button>
       </div>
       <form onSubmit={submit} className="stack">
         <div className="grid2">
